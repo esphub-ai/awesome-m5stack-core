@@ -1,0 +1,1399 @@
+diff --git a/examples/factory_demo/components/esp-box/esp-box.c b/examples/factory_demo/components/esp-box/esp-box.c
+index d4aced0..fb39dd1 100644
+--- a/examples/factory_demo/components/esp-box/esp-box.c
++++ b/examples/factory_demo/components/esp-box/esp-box.c
+@@ -10,7 +10,9 @@
+ #include "esp_err.h"
+ #include "esp_log.h"
+ #include "esp_check.h"
+-#include "esp_spiffs.h"
++#include <stdio.h>
++#include <sys/stat.h>
++#include "esp_littlefs.h"
+ #include "esp_lcd_panel_io.h"
+ #include "esp_lcd_panel_vendor.h"
+ #include "esp_lcd_panel_ops.h"
+@@ -53,37 +55,53 @@ esp_err_t bsp_i2c_deinit(void)
+     return ESP_OK;
+ }
+ 
++extern const uint8_t canon_mp3_start[] asm("_binary_canon_mp3_start");
++extern const uint8_t canon_mp3_end[] asm("_binary_canon_mp3_end");
++extern const uint8_t dance_mp3_start[] asm("_binary_dance_with_me_mp3_start");
++extern const uint8_t dance_mp3_end[] asm("_binary_dance_with_me_mp3_end");
++
++static void seed_embedded_file(const char *path, const uint8_t *start, const uint8_t *end)
++{
++    struct stat st;
++    size_t size = (size_t)(end - start);
++    if (stat(path, &st) == 0 && (size_t)st.st_size == size) {
++        return;
++    }
++    FILE *fp = fopen(path, "wb");
++    if (!fp) {
++        ESP_LOGW(TAG, "Failed to seed %s", path);
++        return;
++    }
++    fwrite(start, 1, size, fp);
++    fclose(fp);
++}
++
+ esp_err_t bsp_spiffs_mount(void)
+ {
+-    esp_vfs_spiffs_conf_t conf = {
++    esp_vfs_littlefs_conf_t conf = {
+         .base_path = CONFIG_BSP_SPIFFS_MOUNT_POINT,
+         .partition_label = CONFIG_BSP_SPIFFS_PARTITION_LABEL,
+-        .max_files = CONFIG_BSP_SPIFFS_MAX_FILES,
+-#ifdef CONFIG_BSP_SPIFFS_FORMAT_ON_MOUNT_FAIL
+         .format_if_mount_failed = true,
+-#else
+-        .format_if_mount_failed = false,
+-#endif
++        .dont_mount = false,
+     };
+ 
+-    esp_err_t ret_val = esp_vfs_spiffs_register(&conf);
+-
++    esp_err_t ret_val = esp_vfs_littlefs_register(&conf);
+     BSP_ERROR_CHECK_RETURN_ERR(ret_val);
+ 
+     size_t total = 0, used = 0;
+-    ret_val = esp_spiffs_info(conf.partition_label, &total, &used);
+-    if (ret_val != ESP_OK) {
+-        ESP_LOGE(TAG, "Failed to get SPIFFS partition information (%s)", esp_err_to_name(ret_val));
+-    } else {
+-        ESP_LOGI(TAG, "Partition size: total: %d, used: %d", total, used);
++    if (esp_littlefs_info(conf.partition_label, &total, &used) == ESP_OK) {
++        ESP_LOGI(TAG, "LittleFS (%s): total: %u, used: %u", conf.partition_label, (unsigned)total, (unsigned)used);
+     }
+ 
+-    return ret_val;
++    mkdir(CONFIG_BSP_SPIFFS_MOUNT_POINT "/mp3", 0755);
++    seed_embedded_file(CONFIG_BSP_SPIFFS_MOUNT_POINT "/mp3/Canon.mp3", canon_mp3_start, canon_mp3_end);
++    seed_embedded_file(CONFIG_BSP_SPIFFS_MOUNT_POINT "/mp3/Dance with Me.mp3", dance_mp3_start, dance_mp3_end);
++    return ESP_OK;
+ }
+ 
+ esp_err_t bsp_spiffs_unmount(void)
+ {
+-    return esp_vfs_spiffs_unregister(CONFIG_BSP_SPIFFS_PARTITION_LABEL);
++    return esp_vfs_littlefs_unregister(CONFIG_BSP_SPIFFS_PARTITION_LABEL);
+ }
+ 
+ 
+diff --git a/examples/factory_demo/main/app/app_led.c b/examples/factory_demo/main/app/app_led.c
+index c7b7512..340125d 100644
+--- a/examples/factory_demo/main/app/app_led.c
++++ b/examples/factory_demo/main/app/app_led.c
+@@ -15,7 +15,6 @@
+ #include "bsp_board.h"
+ #include "driver/gpio.h"
+ #include "driver/ledc.h"
+-#include "led_strip.h"
+ #include "ui_main.h"
+ #include "ui_device_ctrl.h"
+ 
+@@ -156,6 +155,20 @@ esp_err_t app_pwm_led_init(gpio_num_t gpio_r, gpio_num_t gpio_g, gpio_num_t gpio
+ {
+     esp_err_t ret_val = ESP_OK;
+ 
++    for (int i = 0; i < (LEDPWM_CNT_TOP + 1); i++) {
++        g_gamma_table[i] = (int)roundf(powf((float)i / (float)LEDPWM_CNT_TOP, 1.0 / 0.45) * (float)LEDPWM_CNT_TOP);
++    }
++    g_customize_color.h = 0;
++    g_customize_color.s = 100;
++    g_customize_color.v = 100;
++    g_last_led_io[0] = gpio_r;
++    g_last_led_io[1] = gpio_g;
++    g_last_led_io[2] = gpio_b;
++    if (gpio_r == GPIO_NUM_NC || gpio_g == GPIO_NUM_NC || gpio_b == GPIO_NUM_NC) {
++        g_initialized = 1;
++        return ESP_OK;
++    }
++
+     ledc_timer_config_t ledc_timer = {
+         .speed_mode       = LEDC_LOW_SPEED_MODE,
+         .timer_num        = LEDC_TIMER_0,
+@@ -238,6 +251,9 @@ esp_err_t app_pwm_led_deinit(void)
+ 
+ static void update_pwm_led(uint8_t r, uint8_t g, uint8_t b)
+ {
++    if (g_last_led_io[0] == GPIO_NUM_NC || g_last_led_io[1] == GPIO_NUM_NC || g_last_led_io[2] == GPIO_NUM_NC) {
++        return;
++    }
+     ledc_set_duty(LEDC_LOW_SPEED_MODE, LED_CHANNEL_RED, r);
+     ledc_set_duty(LEDC_LOW_SPEED_MODE, LED_CHANNEL_GREEN, g);
+     ledc_set_duty(LEDC_LOW_SPEED_MODE, LED_CHANNEL_BLUE, b);
+diff --git a/examples/factory_demo/main/app/app_sr.c b/examples/factory_demo/main/app/app_sr.c
+index 543c091..82e003c 100644
+--- a/examples/factory_demo/main/app/app_sr.c
++++ b/examples/factory_demo/main/app/app_sr.c
+@@ -5,663 +5,50 @@
+  */
+ 
+ #include <stdbool.h>
+-#include <stdio.h>
+-#include <stdlib.h>
+ #include <string.h>
+-#include <sys/time.h>
+-#include "freertos/FreeRTOS.h"
+-#include "freertos/queue.h"
+-#include "freertos/event_groups.h"
+-#include "freertos/task.h"
+-#include "esp_task_wdt.h"
+-#include "esp_check.h"
+-#include "esp_err.h"
+ #include "esp_log.h"
+ #include "app_sr.h"
+-
+-#include "esp_mn_speech_commands.h"
+-#include "esp_process_sdkconfig.h"
+-#include "esp_afe_sr_models.h"
+-#include "esp_mn_models.h"
+-#include "esp_wn_iface.h"
+-#include "esp_wn_models.h"
+-#include "esp_afe_sr_iface.h"
+-#include "esp_mn_iface.h"
+-#include "app_sr_handler.h"
+-#include "model_path.h"
+-#include "bsp_board.h"
+ #include "settings.h"
+ 
+ static const char *TAG = "app_sr";
+-
+-typedef struct {
+-    sr_language_t lang;
+-    model_iface_data_t *model_data;
+-    const esp_mn_iface_t *multinet;
+-    const esp_afe_sr_iface_t *afe_handle;
+-    esp_afe_sr_data_t *afe_data;
+-    int16_t *afe_in_buffer;
+-    int16_t *afe_out_buffer;
+-    SLIST_HEAD(sr_cmd_list_t, sr_cmd_t) cmd_list;
+-    uint8_t cmd_num;
+-    TaskHandle_t feed_task;
+-    TaskHandle_t detect_task;
+-    TaskHandle_t handle_task;
+-    QueueHandle_t result_que;
+-    EventGroupHandle_t event_group;
+-
+-    FILE *fp;
+-    bool b_record_en;
+-} sr_data_t;
+-
+-static esp_afe_sr_iface_t *afe_handle = NULL;
+-static srmodel_list_t *models = NULL;
+-
+-static sr_data_t *g_sr_data = NULL;
+-
+-#define I2S_CHANNEL_NUM     (2)
+-#define NEED_DELETE BIT0
+-#define FEED_DELETED BIT1
+-#define DETECT_DELETED BIT2
+-
+-/**
+- * @brief all default commands
+- */
+-static const sr_cmd_t g_default_cmd_info[] = {
+-    // English
+-    {SR_CMD_LIGHT_ON, SR_LANG_EN, 0, "Turn On the Light", "TkN nN jc LiT", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_EN, 0, "Switch On the Light", "SWgp nN jc LiT", {NULL}},
+-    {SR_CMD_LIGHT_OFF, SR_LANG_EN, 0, "Switch Off the Light", "SWgp eF jc LiT", {NULL}},
+-    {SR_CMD_LIGHT_OFF, SR_LANG_EN, 0, "Turn Off the Light", "TkN eF jc LiT", {NULL}},
+-    {SR_CMD_SET_RED, SR_LANG_EN, 0, "Turn Red", "TkN RfD", {NULL}},
+-    {SR_CMD_SET_GREEN, SR_LANG_EN, 0, "Turn Green", "TkN GRmN", {NULL}},
+-    {SR_CMD_SET_BLUE, SR_LANG_EN, 0, "Turn Blue", "TkN BLo", {NULL}},
+-    {SR_CMD_CUSTOMIZE_COLOR, SR_LANG_EN, 0, "Customize Color", "KcSTcMiZ KcLk", {NULL}},
+-    {SR_CMD_PLAY, SR_LANG_EN, 0, "Sing a song", "Sgl c Sel", {NULL}},
+-    {SR_CMD_PLAY, SR_LANG_EN, 0, "Play Music", "PLd MYoZgK", {NULL}},
+-    {SR_CMD_NEXT, SR_LANG_EN, 0, "Next Song", "NfKST Sel", {NULL}},
+-    {SR_CMD_PAUSE, SR_LANG_EN, 0, "Pause Playing", "PeZ PLdgl", {NULL}},
+-
+-    // Chinese
+-#if SR_RUN_TEST
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_cha ba ji kai ji", "cha ba ji kai ji", {NULL}},
+-    {SR_CMD_LIGHT_OFF, SR_LANG_CN, 0, "T_cha ba ji guan ji", "cha ba ji guan ji", {NULL}},
+-    {SR_CMD_CUSTOMIZE_COLOR, SR_LANG_CN, 0, "T_you bian jia shui", "you bian jia shui", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_you bian qu shui", "you bian qu shui", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_ting zhi qu shui", "ting zhi qu shui", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_shui hu jia re", "shui hu jia re", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_ting zhi jia re", "ting zhi jia re", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_zuo bian jia shui", "zuo bian jia shui", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_zuo bian qu shui", "zuo bian qu shui", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_kai shi bao wen", "kai shi bao wen", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_bao wen mo shi", "bao wen mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_kai shi zhi leng", "kai shi zhi leng", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_zhi leng mo shi", "zhi leng mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_kai si zi leng", "kai si zi leng", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_zi leng mo shi", "zi leng mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_ting zhi bao wen", "ting zhi bao wen", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_guan bi bao wen", "guan bi bao wen", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_ting zhi zhi leng",  "ting zhi zhi leng", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_guan bi zhi leng",  "guan bi zhi leng", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_zui da yin liang",  "zui da yin liang", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_zui xiao yin liang",  "zui xiao yin liang", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_hua cha mo shi",  "hua cha mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_guo cha mo shi",  "guo cha mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_hong cha mo shi",  "hong cha mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_lv cha mo shi",  "lv cha mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_tui chu zhu cha mo shi",  "tui chu zhu cha mo shi", {NULL}},
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "T_ting zhi zhu cha",  "ting zhi zhu cha", {NULL}},
+-#else
+-    {SR_CMD_LIGHT_ON, SR_LANG_CN, 0, "打开电灯", "da kai dian deng", {NULL}},
+-    {SR_CMD_LIGHT_OFF, SR_LANG_CN, 0, "关闭电灯", "guan bi dian deng", {NULL}},
+-    {SR_CMD_SET_RED, SR_LANG_CN, 0, "调成红色", "tiao cheng hong se", {NULL}},
+-    {SR_CMD_SET_GREEN, SR_LANG_CN, 0, "调成绿色", "tiao cheng lv se", {NULL}},
+-    {SR_CMD_SET_BLUE, SR_LANG_CN, 0, "调成蓝色", "tiao cheng lan se", {NULL}},
+-    {SR_CMD_CUSTOMIZE_COLOR, SR_LANG_CN, 0, "自定义颜色", "zi ding yi yan se", {NULL}},
+-    {SR_CMD_PLAY, SR_LANG_CN, 0, "播放音乐", "bo fang yin yue", {NULL}},
+-    {SR_CMD_NEXT, SR_LANG_CN, 0, "切歌", "qie ge", {NULL}},
+-    {SR_CMD_NEXT, SR_LANG_CN, 0, "下一曲", "xia yi qv", {NULL}},
+-    {SR_CMD_PAUSE, SR_LANG_CN, 0, "暂停", "zan ting", {NULL}},
+-    {SR_CMD_PAUSE, SR_LANG_CN, 0, "暂停播放", "zan ting bo fang", {NULL}},
+-    {SR_CMD_PAUSE, SR_LANG_CN, 0, "停止播放", "ting zhi bo fang", {NULL}},
+-
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开空调", "da kai kong tiao", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭空调", "guan bi kong tiao", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "舒适模式", "shu shi mo shi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "制冷模式", "zhi leng mo shi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "制热模式", "zhi re mo shi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "加热模式", "jia re mo shi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "除湿模式", "chu shi mo shi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "送风模式", "song feng mo shi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "升高温度", "sheng gao wen du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "降低温度", "jiang di wen du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "温度调到最高", "wen du tiao dao zui gao", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "温度调到最低", "wen du tiao dao zui di", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "太热了", "tai re le", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "太冷了", "tai leng le", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "十六度", "shi liu du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "十七度", "shi qi du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "十八度", "shi ba du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "十九度", "shi jiu du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十度", "er shi du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十一度", "er shi yi du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十二度", "er shi er du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十三度", "er shi san du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十四度", "er shi si du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十五度", "er shi wu du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十六度", "er shi liu du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十七度", "er shi qi du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十八度", "er shi ba du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "二十九度", "er shi jiu du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "三十度", "san shi du", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "增大风速", "zeng da feng su", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "减小风速", "jian xiao feng su", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "高速风", "gao su feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "中速风", "zhong su feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "低速风", "di su feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "自动风", "zi dong feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开左右摆风", "da kai zuo you bai feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开上下摆风", "da kai shang xia bai feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭左右摆风", "guan bi zuo you bai feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭上下摆风", "guan bi shang xia bai feng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开辅热", "da kai fu re", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭辅热", "guan bi fu re", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开自清洁", "da kai zi qing jie", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭自清洁", "guan bi zi qing jie", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开静音", "da kai jing yin", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭静音", "guan bi jing yin", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "音量大点", "yin liang da dian", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "音量小点", "yin liang xiao dian", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "音量调到最大", "yin liang diao dao zui da", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "音量调到最小", "yin liang diao dao zui xiao", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开卧室灯", "da kai wo shi deng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭卧室灯", "guan bi wo shi deng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开客厅灯", "da kai ke ting deng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭客厅灯", "guan bi ke ting deng", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开音箱", "da kai yin xiang", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭音箱", "guan bi yin xiang", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "拉开窗帘", "la kai chuang lian", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭窗帘", "guan bi chuang lian", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开风扇", "da kai feng shan", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭风扇", "guan bi feng shan", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开饮水机插座", "da kai yin shui ji cha zuo", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭饮水机插座", "guan bi yin shui ji cha zuo", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "打开投影仪", "da kai tou ying yi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "关闭投影仪", "guan bi tou ying yi", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "灯光调暗", "deng guang diao an", {NULL}},
+-    {SR_CMD_MAX, SR_LANG_CN, 0, "灯光调亮", "deng guang diao liang", {NULL}},
+-#endif
+-};
+-
+-static void audio_feed_task(void *arg)
+-{
+-    size_t bytes_read = 0;
+-    esp_afe_sr_data_t *afe_data = (esp_afe_sr_data_t *) arg;
+-    int audio_chunksize = afe_handle->get_feed_chunksize(afe_data);
+-    int feed_channel = 3;
+-    ESP_LOGI(TAG, "audio_chunksize=%d, feed_channel=%d", audio_chunksize, feed_channel);
+-
+-    /* Allocate audio buffer and check for result */
+-    int16_t *audio_buffer = heap_caps_malloc(audio_chunksize * sizeof(int16_t) * feed_channel, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-    if (NULL == audio_buffer) {
+-        esp_system_abort("No mem for audio buffer");
+-    }
+-    g_sr_data->afe_in_buffer = audio_buffer;
+-
+-    while (true) {
+-        if (NEED_DELETE && xEventGroupGetBits(g_sr_data->event_group)) {
+-            xEventGroupSetBits(g_sr_data->event_group, FEED_DELETED);
+-            vTaskDelete(NULL);
+-        }
+-
+-        /* Read audio data from I2S bus */
+-        bsp_codec_config_t *codec_handle = bsp_board_get_codec_handle();
+-        codec_handle->i2s_read_fn((char *)audio_buffer, audio_chunksize * I2S_CHANNEL_NUM * sizeof(int16_t), &bytes_read, portMAX_DELAY);
+-
+-        /* Save audio data to file if record enabled */
+-        if (g_sr_data->b_record_en && (NULL != g_sr_data->fp)) {
+-            fwrite(audio_buffer, 1, audio_chunksize * I2S_CHANNEL_NUM * sizeof(int16_t), g_sr_data->fp);
+-        }
+-
+-        /* Channel Adjust */
+-        for (int  i = audio_chunksize - 1; i >= 0; i--) {
+-            audio_buffer[i * 3 + 2] = 0;
+-            audio_buffer[i * 3 + 1] = audio_buffer[i * 2 + 1];
+-            audio_buffer[i * 3 + 0] = audio_buffer[i * 2 + 0];
+-        }
+-
+-        /* Feed samples of an audio stream to the AFE_SR */
+-        afe_handle->feed(afe_data, audio_buffer);
+-    }
+-}
+-
+-static void audio_detect_task(void *arg)
+-{
+-    bool detect_flag = false;
+-    esp_afe_sr_data_t *afe_data = arg;
+-    int afe_chunksize = afe_handle->get_fetch_chunksize(afe_data);
+-    //int nch = afe_handle->get_channel_num(afe_data);
+-
+-    int mu_chunksize = g_sr_data->multinet->get_samp_chunksize(g_sr_data->model_data);
+-    assert(mu_chunksize == afe_chunksize);
+-    ESP_LOGI(TAG, "------------detect start------------\n");
+-
+-    while (true) {
+-        if (NEED_DELETE && xEventGroupGetBits(g_sr_data->event_group)) {
+-            xEventGroupSetBits(g_sr_data->event_group, DETECT_DELETED);
+-            vTaskDelete(g_sr_data->handle_task);
+-            vTaskDelete(NULL);
+-        }
+-
+-        afe_fetch_result_t* res = afe_handle->fetch(afe_data);
+-        if (!res || res->ret_value == ESP_FAIL) {
+-            continue;
+-        }
+-
+-        if (res->wakeup_state == WAKENET_DETECTED) {
+-            ESP_LOGI(TAG, LOG_BOLD(LOG_COLOR_GREEN) "wakeword detected");
+-            sr_result_t result = {
+-                .wakenet_mode = WAKENET_DETECTED,
+-                .state = ESP_MN_STATE_DETECTING,
+-                .command_id = 0,
+-            };
+-            xQueueSend(g_sr_data->result_que, &result, 0);
+-        }
+-        else if (res->wakeup_state == WAKENET_CHANNEL_VERIFIED) {
+-            detect_flag = true;
+-            g_sr_data->afe_handle->disable_wakenet(afe_data);
+-            ESP_LOGI(TAG, LOG_BOLD(LOG_COLOR_GREEN) "AFE_FETCH_CHANNEL_VERIFIED, channel index: %d\n", res->trigger_channel_id);
+-        }
+-
+-        if (true == detect_flag) {
+-            /* Save audio data to file if record enabled */
+-            if (g_sr_data->b_record_en && (NULL != g_sr_data->fp)) {
+-                fwrite(res->data, 1, afe_chunksize * sizeof(int16_t), g_sr_data->fp);
+-            }
+-
+-            esp_mn_state_t mn_state = ESP_MN_STATE_DETECTING;
+-            if (false == sr_echo_is_playing()) {
+-                mn_state = g_sr_data->multinet->detect(g_sr_data->model_data, res->data);
+-            } else {
+-                continue;
+-            }
+-
+-            if (ESP_MN_STATE_DETECTING == mn_state) {
+-                continue;
+-            }
+-
+-            if (ESP_MN_STATE_TIMEOUT == mn_state) {
+-                ESP_LOGW(TAG, "Time out");
+-                sr_result_t result = {
+-                    .wakenet_mode = WAKENET_NO_DETECT,
+-                    .state = mn_state,
+-                    .command_id = 0,
+-                };
+-                xQueueSend(g_sr_data->result_que, &result, 0);
+-                g_sr_data->afe_handle->enable_wakenet(afe_data);
+-                detect_flag = false;
+-                continue;
+-            }
+-
+-            if (ESP_MN_STATE_DETECTED == mn_state) {
+-                esp_mn_results_t *mn_result = g_sr_data->multinet->get_results(g_sr_data->model_data);
+-                for (int i = 0; i < mn_result->num; i++) {
+-                    printf("TOP %d, command_id: %d, phrase_id: %d, prob: %f\n",
+-                        i + 1, mn_result->command_id[i], mn_result->phrase_id[i], mn_result->prob[i]);
+-                }
+-
+-                int sr_command_id = mn_result->command_id[0];
+-                ESP_LOGI(TAG, "Deteted command : %d", sr_command_id);
+-                sr_result_t result = {
+-                    .wakenet_mode = WAKENET_NO_DETECT,
+-                    .state = mn_state,
+-                    .command_id = sr_command_id,
+-                };
+-                xQueueSend(g_sr_data->result_que, &result, 0);
+-#if !SR_CONTINUE_DET
+-                g_sr_data->afe_handle->enable_wakenet(afe_data);
+-                detect_flag = false;
+-#endif
+-
+-                if (g_sr_data->b_record_en && (NULL != g_sr_data->fp)) {
+-                    ESP_LOGI(TAG, "File saved");
+-                    fclose(g_sr_data->fp);
+-                    g_sr_data->fp = NULL;
+-                }
+-                continue;
+-            }
+-            ESP_LOGE(TAG, "Exception unhandled");
+-        }
+-    }
+-    /* Task never returns */
+-    vTaskDelete(NULL);
+-}
+-
+-esp_err_t app_sr_set_language(sr_language_t new_lang)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-
+-    if (new_lang == g_sr_data->lang) {
+-        ESP_LOGW(TAG, "nothing to do");
+-        return ESP_OK;
+-    } else {
+-        g_sr_data->lang = new_lang;
+-    }
+-
+-    ESP_LOGW(TAG, "Set language to %s", SR_LANG_EN == g_sr_data->lang ? "EN" : "CN");
+-    if (g_sr_data->model_data) {
+-        g_sr_data->multinet->destroy(g_sr_data->model_data);
+-    }
+-
+-    // remove all command
+-    app_sr_remove_all_cmd();
+-    esp_mn_commands_free();
+-
+-    esp_mn_commands_alloc();
+-    g_sr_data->cmd_num = 0;
+-
+-    char *wn_name = esp_srmodel_filter(models, ESP_WN_PREFIX, (SR_LANG_EN == g_sr_data->lang ? "hiesp" : "hilexin"));
+-    g_sr_data->afe_handle->set_wakenet(g_sr_data->afe_data, wn_name);
+-    ESP_LOGI(TAG, "load wakenet:%s", wn_name);
+-
+-    char *mn_name = esp_srmodel_filter(models, ESP_MN_PREFIX, ((SR_LANG_EN == g_sr_data->lang) ? ESP_MN_ENGLISH : ESP_MN_CHINESE));
+-    esp_mn_iface_t *multinet = esp_mn_handle_from_name(mn_name);
+-    model_iface_data_t *model_data = multinet->create(mn_name, 5760);
+-    g_sr_data->multinet = multinet;
+-    g_sr_data->model_data = model_data;
+-    ESP_LOGI(TAG, "load multinet:%s,%d,%d", mn_name, sizeof(esp_mn_iface_t), sizeof(esp_mn_iface_t));
+-
+-    uint8_t cmd_number = 0;
+-    // count command number
+-    for (size_t i = 0; i < sizeof(g_default_cmd_info) / sizeof(sr_cmd_t); i++) {
+-        if (g_default_cmd_info[i].lang == g_sr_data->lang) {
+-            app_sr_add_cmd(&g_default_cmd_info[i]);
+-            cmd_number++;
+-        }
+-    }
+-    ESP_LOGI(TAG, "cmd_number=%d", cmd_number);
+-    return app_sr_update_cmds();/* Reset command list */
+-}
++static sr_language_t g_sr_lang = SR_LANG_EN;
+ 
+ esp_err_t app_sr_start(bool record_en)
+ {
+-    esp_err_t ret = ESP_OK;
+-    ESP_RETURN_ON_FALSE(NULL == g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR already running");
+-
+-    g_sr_data = heap_caps_calloc(1, sizeof(sr_data_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_NO_MEM, TAG, "Failed create sr data");
+-
+-    g_sr_data->result_que = xQueueCreate(3, sizeof(sr_result_t));
+-    ESP_GOTO_ON_FALSE(NULL != g_sr_data->result_que, ESP_ERR_NO_MEM, err, TAG, "Failed create result queue");
+-
+-    g_sr_data->event_group = xEventGroupCreate();
+-    ESP_GOTO_ON_FALSE(NULL != g_sr_data->event_group, ESP_ERR_NO_MEM, err, TAG, "Failed create event_group");
+-
+-    SLIST_INIT(&g_sr_data->cmd_list);
+-
+-    /* Create file if record to SD card enabled*/
+-    g_sr_data->b_record_en = record_en;
+-    if (record_en) {
+-        char file_name[32];
+-        for (size_t i = 0; i < 100; i++) {
+-            sprintf(file_name, "/sdcard/Record_%02d.pcm", i);
+-            g_sr_data->fp = fopen(file_name, "r");
+-            fclose(g_sr_data->fp);
+-            if (NULL == g_sr_data->fp) {
+-                break;
+-            }
+-        }
+-        g_sr_data->fp = fopen(file_name, "w");
+-        ESP_GOTO_ON_FALSE(NULL != g_sr_data->fp, ESP_FAIL, err, TAG, "Failed create record file");
+-        ESP_LOGI(TAG, "File created at %s", file_name);
+-    }
+-
+-    BaseType_t ret_val;
+-
+-    models = esp_srmodel_init("model");
+-    afe_handle = (esp_afe_sr_iface_t *)&ESP_AFE_SR_HANDLE;
+-    afe_config_t afe_config = AFE_CONFIG_DEFAULT();
+-
+-    afe_config.wakenet_model_name = esp_srmodel_filter(models, ESP_WN_PREFIX, NULL);
+-    afe_config.aec_init = false;
+-
+-    esp_afe_sr_data_t *afe_data = afe_handle->create_from_config(&afe_config);
+-    g_sr_data->afe_handle = afe_handle;
+-    g_sr_data->afe_data = afe_data;
+-
++    (void)record_en;
+     sys_param_t *param = settings_get_parameter();
+-    g_sr_data->lang = SR_LANG_MAX;
+-    ret = app_sr_set_language(param->sr_lang);
+-    ESP_GOTO_ON_FALSE(ESP_OK == ret, ESP_FAIL, err, TAG,  "Failed to set language");
+-
+-    ret_val = xTaskCreatePinnedToCore(&audio_feed_task, "Feed Task", 4 * 1024, (void*)afe_data, 5, &g_sr_data->feed_task, 0);
+-    ESP_GOTO_ON_FALSE(pdPASS == ret_val, ESP_FAIL, err, TAG,  "Failed create audio feed task");
+-
+-    ret_val = xTaskCreatePinnedToCore(&audio_detect_task, "Detect Task", 8 * 1024, (void*)afe_data, 5, &g_sr_data->detect_task, 1);
+-    ESP_GOTO_ON_FALSE(pdPASS == ret_val, ESP_FAIL, err, TAG,  "Failed create audio detect task");
+-
+-    ret_val = xTaskCreatePinnedToCore(&sr_handler_task, "SR Handler Task", 6 * 1024, NULL, configMAX_PRIORITIES - 1, &g_sr_data->handle_task, 0);
+-    ESP_GOTO_ON_FALSE(pdPASS == ret_val, ESP_FAIL, err, TAG,  "Failed create audio handler task");
+-
++    if (param && param->sr_lang < SR_LANG_MAX) {
++        g_sr_lang = param->sr_lang;
++    }
++    ESP_LOGI(TAG, "Offline ESP-SR disabled on EspHub partition layout (lang=%d)", g_sr_lang);
+     return ESP_OK;
+-err:
+-    app_sr_stop();
+-    return ret;
+ }
+ 
+ esp_err_t app_sr_stop(void)
+ {
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-
+-    /**
+-     * Waiting for all task stoped
+-     * TODO: A task creation failure cannot be handled correctly now
+-     * */
+-    xEventGroupSetBits(g_sr_data->event_group, NEED_DELETE);
+-    xEventGroupWaitBits(g_sr_data->event_group, NEED_DELETE | FEED_DELETED | DETECT_DELETED, 1, 1, portMAX_DELAY);
+-
+-    if (g_sr_data->result_que) {
+-        vQueueDelete(g_sr_data->result_que);
+-        g_sr_data->result_que = NULL;
+-    }
+-
+-    if (g_sr_data->event_group) {
+-        vEventGroupDelete(g_sr_data->event_group);
+-        g_sr_data->event_group = NULL;
+-    }
+-
+-    if (g_sr_data->fp) {
+-        fclose(g_sr_data->fp);
+-        g_sr_data->fp = NULL;
+-    }
+-
+-    if (g_sr_data->model_data) {
+-        g_sr_data->multinet->destroy(g_sr_data->model_data);
+-    }
+-
+-    if (g_sr_data->afe_data) {
+-        g_sr_data->afe_handle->destroy(g_sr_data->afe_data);
+-    }
+-
+-    sr_cmd_t *it;
+-    while (!SLIST_EMPTY(&g_sr_data->cmd_list)) {
+-        it = SLIST_FIRST(&g_sr_data->cmd_list);
+-        SLIST_REMOVE_HEAD(&g_sr_data->cmd_list, next);
+-        heap_caps_free(it);
+-    }
+-
+-    if (g_sr_data->afe_in_buffer) {
+-        heap_caps_free(g_sr_data->afe_in_buffer);
+-    }
+-
+-    if (g_sr_data->afe_out_buffer) {
+-        heap_caps_free(g_sr_data->afe_out_buffer);
+-    }
+-
+-    heap_caps_free(g_sr_data);
+-    g_sr_data = NULL;
+     return ESP_OK;
+ }
+ 
+ esp_err_t app_sr_get_result(sr_result_t *result, TickType_t xTicksToWait)
+ {
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-
+-    xQueueReceive(g_sr_data->result_que, result, xTicksToWait);
+-    return ESP_OK;
+-}
+-
+-esp_err_t app_sr_add_cmd(const sr_cmd_t *cmd)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-    ESP_RETURN_ON_FALSE(NULL != cmd, ESP_ERR_INVALID_ARG, TAG, "pointer of cmd is invaild");
+-    ESP_RETURN_ON_FALSE(cmd->lang == g_sr_data->lang, ESP_ERR_INVALID_ARG, TAG, "cmd lang error");
+-    ESP_RETURN_ON_FALSE(ESP_MN_MAX_PHRASE_NUM >= g_sr_data->cmd_num, ESP_ERR_INVALID_STATE, TAG, "cmd is full");
+-
+-    sr_cmd_t *item = (sr_cmd_t *)heap_caps_calloc(1, sizeof(sr_cmd_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+-    ESP_RETURN_ON_FALSE(NULL != item, ESP_ERR_NO_MEM, TAG, "memory for sr cmd is not enough");
+-    memcpy(item, cmd, sizeof(sr_cmd_t));
+-    item->next.sle_next = NULL;
+-#if 1 // insert after
+-    sr_cmd_t *last = SLIST_FIRST(&g_sr_data->cmd_list);
+-    if (last == NULL) {
+-        SLIST_INSERT_HEAD(&g_sr_data->cmd_list, item, next);
+-    } else {
+-        sr_cmd_t *it;
+-        while ((it = SLIST_NEXT(last, next)) != NULL) {
+-            last = it;
+-        }
+-        SLIST_INSERT_AFTER(last, item, next);
+-    }
+-#else  // insert head
+-    SLIST_INSERT_HEAD(&g_sr_data->cmd_list, it, next);
+-#endif
+-    esp_mn_commands_add(g_sr_data->cmd_num, (char *)cmd->phoneme);
+-    g_sr_data->cmd_num++;
+-    return ESP_OK;
++    (void)result;
++    vTaskDelay(xTicksToWait);
++    return ESP_ERR_TIMEOUT;
+ }
+ 
+-esp_err_t app_sr_modify_cmd(uint32_t id, const sr_cmd_t *cmd)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-    ESP_RETURN_ON_FALSE(NULL != cmd, ESP_ERR_INVALID_ARG, TAG, "pointer of cmd is invaild");
+-    ESP_RETURN_ON_FALSE(id < g_sr_data->cmd_num, ESP_ERR_INVALID_ARG, TAG, "cmd id out of range");
+-    ESP_RETURN_ON_FALSE(cmd->lang == g_sr_data->lang, ESP_ERR_INVALID_ARG, TAG, "cmd lang error");
+-
+-    sr_cmd_t *it;
+-    SLIST_FOREACH(it, &g_sr_data->cmd_list, next) {
+-        if (it->id == id) {
+-            ESP_LOGI(TAG, "modify cmd [%d] from %s to %s", id, it->str, cmd->str);
+-            esp_mn_commands_modify(it->phoneme, (char *)cmd->phoneme);
+-            memcpy(it, cmd, sizeof(sr_cmd_t));
+-            break;
+-        }
+-    }
+-    ESP_RETURN_ON_FALSE(NULL != it, ESP_ERR_NOT_FOUND, TAG, "can't find cmd id:%d", cmd->id);
+-    return ESP_OK;
+-}
+-
+-esp_err_t app_sr_remove_cmd(uint32_t id)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-    ESP_RETURN_ON_FALSE(id < g_sr_data->cmd_num, ESP_ERR_INVALID_ARG, TAG, "cmd id out of range");
+-    sr_cmd_t *it;
+-    SLIST_FOREACH(it, &g_sr_data->cmd_list, next) {
+-        if (it->id == id) {
+-            ESP_LOGI(TAG, "remove cmd id [%d]", it->id);
+-            SLIST_REMOVE(&g_sr_data->cmd_list, it, sr_cmd_t, next);
+-            heap_caps_free(it);
+-            g_sr_data->cmd_num--;
+-            break;
+-        }
+-    }
+-    ESP_RETURN_ON_FALSE(NULL != it, ESP_ERR_NOT_FOUND, TAG, "can't find cmd id:%d", id);
+-    return ESP_OK;
+-}
+-
+-esp_err_t app_sr_remove_all_cmd(void)
++esp_err_t app_sr_set_language(sr_language_t new_lang)
+ {
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-    sr_cmd_t *it;
+-    while (!SLIST_EMPTY(&g_sr_data->cmd_list)) {
+-        it = SLIST_FIRST(&g_sr_data->cmd_list);
+-        SLIST_REMOVE_HEAD(&g_sr_data->cmd_list, next);
+-        heap_caps_free(it);
++    if (new_lang < SR_LANG_MAX) {
++        g_sr_lang = new_lang;
+     }
+-    SLIST_INIT(&g_sr_data->cmd_list);
+     return ESP_OK;
+ }
+ 
+-esp_err_t app_sr_update_cmds(void)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, ESP_ERR_INVALID_STATE, TAG, "SR is not running");
+-
+-    uint32_t count = 0;
+-    sr_cmd_t *it;
+-    SLIST_FOREACH(it, &g_sr_data->cmd_list, next) {
+-        it->id = count++;
+-    }
+-
+-    esp_mn_error_t *err_id = esp_mn_commands_update(g_sr_data->multinet, g_sr_data->model_data);
+-    if(err_id){
+-        for (int i = 0; i < err_id->num; i++) {
+-            ESP_LOGE(TAG, "err cmd id:%d", err_id->phrase_idx[i]);
+-        }
+-    }
+-    esp_mn_commands_print();
+-
+-    return ESP_OK;
+-}
+-
+-uint8_t app_sr_search_cmd_from_user_cmd(sr_user_cmd_t user_cmd, uint8_t *id_list, uint16_t max_len)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, 0, TAG, "SR is not running");
+-
+-    uint8_t cmd_num = 0;
+-    sr_cmd_t *it;
+-    SLIST_FOREACH(it, &g_sr_data->cmd_list, next) {
+-        if (user_cmd == it->cmd) {
+-            if (id_list) {
+-                id_list[cmd_num] = it->id;
+-            }
+-            if (++cmd_num >= max_len) {
+-                break;
+-            }
+-        }
+-    }
+-    return cmd_num;
+-}
+-
+-uint8_t app_sr_search_cmd_from_phoneme(const char *phoneme, uint8_t *id_list, uint16_t max_len)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, 0, TAG, "SR is not running");
+-
+-    uint8_t cmd_num = 0;
+-    sr_cmd_t *it;
+-    SLIST_FOREACH(it, &g_sr_data->cmd_list, next) {
+-        if (0 == strcmp(phoneme, it->phoneme)) {
+-            if (id_list) {
+-                id_list[cmd_num] = it->id;
+-            }
+-            if (++cmd_num >= max_len) {
+-                break;
+-            }
+-        }
+-    }
+-    return cmd_num;
+-}
+-
+-const sr_cmd_t *app_sr_get_cmd_from_id(uint32_t id)
+-{
+-    ESP_RETURN_ON_FALSE(NULL != g_sr_data, NULL, TAG, "SR is not running");
+-    ESP_RETURN_ON_FALSE(id < g_sr_data->cmd_num, NULL, TAG, "cmd id out of range");
+-
+-    sr_cmd_t *it;
+-    SLIST_FOREACH(it, &g_sr_data->cmd_list, next) {
+-        if (id == it->id) {
+-            return it;
+-        }
+-    }
+-    ESP_RETURN_ON_FALSE(NULL != it, NULL, TAG, "can't find cmd id:%d", id);
+-    return NULL;
+-}
++esp_err_t app_sr_add_cmd(const sr_cmd_t *cmd) { (void)cmd; return ESP_OK; }
++esp_err_t app_sr_modify_cmd(uint32_t id, const sr_cmd_t *cmd) { (void)id; (void)cmd; return ESP_OK; }
++esp_err_t app_sr_remove_cmd(uint32_t id) { (void)id; return ESP_OK; }
++esp_err_t app_sr_remove_all_cmd(void) { return ESP_OK; }
++esp_err_t app_sr_update_cmds(void) { return ESP_OK; }
++uint8_t app_sr_search_cmd_from_user_cmd(sr_user_cmd_t user_cmd, uint8_t *id_list, uint16_t max_len) { (void)user_cmd; (void)id_list; (void)max_len; return 0; }
++uint8_t app_sr_search_cmd_from_phoneme(const char *phoneme, uint8_t *id_list, uint16_t max_len) { (void)phoneme; (void)id_list; (void)max_len; return 0; }
++const sr_cmd_t *app_sr_get_cmd_from_id(uint32_t id) { (void)id; return NULL; }
+diff --git a/examples/factory_demo/main/app/app_sr.h b/examples/factory_demo/main/app/app_sr.h
+index 50099ad..b68590a 100644
+--- a/examples/factory_demo/main/app/app_sr.h
++++ b/examples/factory_demo/main/app/app_sr.h
+@@ -11,8 +11,8 @@
+ #include "freertos/FreeRTOS.h"
+ #include "freertos/task.h"
+ #include "esp_err.h"
+-#include "esp_afe_sr_models.h"
+-#include "esp_mn_models.h"
++typedef int wakenet_state_t;
++typedef int esp_mn_state_t;
+ 
+ #ifdef __cplusplus
+ extern "C" {
+diff --git a/examples/factory_demo/main/app/app_wifi.c b/examples/factory_demo/main/app/app_wifi.c
+index f357a8a..824f8ab 100644
+--- a/examples/factory_demo/main/app/app_wifi.c
++++ b/examples/factory_demo/main/app/app_wifi.c
+@@ -12,14 +12,7 @@
+ #include <esp_wifi.h>
+ #include <esp_event.h>
+ #include <esp_log.h>
+-#include "esp_bt.h"
+ #include <esp_netif.h>
+-#include <qrcode.h>
+-#include <nvs.h>
+-#include <nvs_flash.h>
+-
+-#include <wifi_provisioning/manager.h>
+-#include <wifi_provisioning/scheme_ble.h>
+ 
+ #include "app_wifi.h"
+ #include "app_sntp.h"
+@@ -32,24 +25,14 @@ static const char *TAG = "app_wifi";
+ static const int WIFI_CONNECTED_EVENT = BIT0;
+ static EventGroupHandle_t wifi_event_group;
+ 
+-#define PROV_QR_VERSION "v1"
+-#define PROV_TRANSPORT_BLE  "ble"
+-#define QRCODE_BASE_URL     "https://rainmaker.espressif.com/qrcode.html"
+-
+-#define CREDENTIALS_NAMESPACE   "rmaker_creds"
+-#define RANDOM_NVS_KEY          "random"
+-
+-static void app_wifi_print_qr(const char *name)
++static bool esphub_station_has_ip(void)
+ {
+-    if (!name) {
+-        ESP_LOGW(TAG, "Cannot generate QR code payload. Data missing.");
+-        return;
++    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
++    if (!sta) {
++        return false;
+     }
+-    snprintf(s_payload, sizeof(s_payload), "{\"ver\":\"%s\",\"name\":\"%s\",\"pop\":\"\",\"transport\":\"%s\"}", PROV_QR_VERSION, name, PROV_TRANSPORT_BLE);
+-    /* Just highlight */
+-    // ESP_LOGW(TAG, "Scan this QR code from the ESP BOX app for Provisioning.");
+-    // qrcode_display(s_payload);
+-    // ESP_LOGW(TAG, "If QR code is not visible, copy paste the below URL in a browser.\n%s?data=%s", QRCODE_BASE_URL, s_payload);
++    esp_netif_ip_info_t ip_info = {0};
++    return esp_netif_get_ip_info(sta, &ip_info) == ESP_OK && ip_info.ip.addr != 0;
+ }
+ 
+ char *app_wifi_get_prov_payload(void)
+@@ -57,216 +40,76 @@ char *app_wifi_get_prov_payload(void)
+     return s_payload;
+ }
+ 
+-/* Event handler for catching system events */
+ static void event_handler(void *arg, esp_event_base_t event_base,
+                           int32_t event_id, void *event_data)
+ {
+-    if (event_base == WIFI_PROV_EVENT) {
+-        switch (event_id) {
+-        case WIFI_PROV_START:
+-            ESP_LOGI(TAG, "Provisioning started");
+-            break;
+-        case WIFI_PROV_CRED_RECV: {
+-            wifi_sta_config_t *wifi_sta_cfg = (wifi_sta_config_t *)event_data;
+-            ESP_LOGI(TAG, "Received Wi-Fi credentials"
+-                     "\n\tSSID     : %s\n\tPassword : %s",
+-                     (const char *) wifi_sta_cfg->ssid,
+-                     (const char *) wifi_sta_cfg->password);
+-            break;
+-        }
+-        case WIFI_PROV_CRED_FAIL: {
+-            wifi_prov_sta_fail_reason_t *reason = (wifi_prov_sta_fail_reason_t *)event_data;
+-            ESP_LOGE(TAG, "Provisioning failed!\n\tReason : %s"
+-                     "\n\tPlease reset to factory and retry provisioning",
+-                     (*reason == WIFI_PROV_STA_AUTH_ERROR) ?
+-                     "Wi-Fi station authentication failed" : "Wi-Fi access-point not found");
+-            esp_wifi_disconnect();
+-            wifi_prov_mgr_reset_sm_state_on_failure();
+-            break;
+-        }
+-        case WIFI_PROV_CRED_SUCCESS:
+-            ESP_LOGI(TAG, "Provisioning successful");
+-            break;
+-        case WIFI_PROV_END:
+-            ESP_LOGI(TAG, "Provisioning end");
+-            // esp_bt_controller_deinit();
+-            // esp_bt_controller_disable();
+-            /* De-initialize manager once provisioning is finished */
+-            wifi_prov_mgr_deinit();
+-            break;
+-        case WIFI_PROV_DEINIT:
+-            ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+-            break;
+-        default:
+-            break;
+-        }
+-    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+-        ui_net_config_update_cb(UI_NET_EVT_START_CONNECT, NULL);
+-        esp_wifi_connect();
+-    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_WIFI_READY) {
+-        ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G));
+-    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+-        ip_event_got_ip_t *event = (ip_event_got_ip_t *) event_data;
++    (void)arg;
++    if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
++        ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+         ESP_LOGI(TAG, "Connected with IP Address:" IPSTR, IP2STR(&event->ip_info.ip));
+-        s_connected = 1;
++        s_connected = true;
+         ui_acquire();
+         ui_main_status_bar_set_wifi(s_connected);
+         ui_release();
+-        /* Signal main application to continue execution */
+-        xEventGroupSetBits(wifi_event_group, WIFI_CONNECTED_EVENT);
++        if (wifi_event_group) {
++            xEventGroupSetBits(wifi_event_group, WIFI_CONNECTED_EVENT);
++        }
+     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+-        ESP_LOGI(TAG, "Disconnected. Connecting to the AP again...");
+-        esp_wifi_connect();
+-        s_connected = 0;
++        s_connected = false;
+         ui_acquire();
+         ui_main_status_bar_set_wifi(s_connected);
+         ui_release();
+     }
+ }
+ 
+-static void wifi_init_sta()
+-{
+-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+-    ESP_ERROR_CHECK(esp_wifi_start());
+-}
+-
+-/* Free random_bytes after use only if function returns ESP_OK */
+-static esp_err_t read_random_bytes_from_nvs(uint8_t **random_bytes, size_t *len)
+-{
+-    nvs_handle handle;
+-    esp_err_t err;
+-    *len = 0;
+-
+-    if ((err = nvs_open_from_partition(CONFIG_ESP_RMAKER_FACTORY_PARTITION_NAME, CREDENTIALS_NAMESPACE,
+-                                       NVS_READONLY, &handle)) != ESP_OK) {
+-        ESP_LOGD(TAG, "NVS open for %s %s %s failed with error %d", CONFIG_ESP_RMAKER_FACTORY_PARTITION_NAME, CREDENTIALS_NAMESPACE, RANDOM_NVS_KEY, err);
+-        return ESP_FAIL;
+-    }
+-
+-    if ((err = nvs_get_blob(handle, RANDOM_NVS_KEY, NULL, len)) != ESP_OK) {
+-        ESP_LOGD(TAG, "Error %d. Failed to read key %s.", err, RANDOM_NVS_KEY);
+-        nvs_close(handle);
+-        return ESP_ERR_NOT_FOUND;
+-    }
+-
+-    *random_bytes = calloc(*len, 1);
+-    if (*random_bytes) {
+-        nvs_get_blob(handle, RANDOM_NVS_KEY, *random_bytes, len);
+-        nvs_close(handle);
+-        return ESP_OK;
+-    }
+-    nvs_close(handle);
+-    return ESP_ERR_NO_MEM;
+-}
+-
+-static esp_err_t get_device_service_name(char *service_name, size_t max)
+-{
+-    uint8_t *nvs_random = NULL;
+-    const char *ssid_prefix = "BOX_";
+-    size_t nvs_random_size = 0;
+-    if ((read_random_bytes_from_nvs(&nvs_random, &nvs_random_size) != ESP_OK) || nvs_random_size < 3) {
+-        uint8_t eth_mac[6];
+-        esp_wifi_get_mac(WIFI_IF_STA, eth_mac);
+-        snprintf(service_name, max, "%s%02x%02x%02x", ssid_prefix, eth_mac[3], eth_mac[4], eth_mac[5]);
+-    } else {
+-        snprintf(service_name, max, "%s%02x%02x%02x", ssid_prefix, nvs_random[nvs_random_size - 3],
+-                 nvs_random[nvs_random_size - 2], nvs_random[nvs_random_size - 1]);
+-    }
+-
+-    if (nvs_random) {
+-        free(nvs_random);
+-    }
+-    return ESP_OK;
+-}
+-
+ void app_wifi_init(void)
+ {
+-    esp_netif_init();
+-
+-    /* Initialize the event loop */
+-    ESP_ERROR_CHECK(esp_event_loop_create_default());
++    /* EspHub already initialized netif, default event loop, and Wi-Fi station. */
+     wifi_event_group = xEventGroupCreate();
+-
+-    /* Register our event handler for Wi-Fi, IP and Provisioning related events */
+-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_PROV_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
+-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
++    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &event_handler, NULL));
+     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &event_handler, NULL));
+-
+-    /* Initialize Wi-Fi including netif with default config */
+-    esp_netif_create_default_wifi_sta();
+-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
++    if (esphub_station_has_ip()) {
++        s_connected = true;
++        ui_acquire();
++        ui_main_status_bar_set_wifi(s_connected);
++        ui_release();
++        xEventGroupSetBits(wifi_event_group, WIFI_CONNECTED_EVENT);
++    }
+ }
+ 
+ esp_err_t app_wifi_start(void)
+ {
+-    ui_net_config_update_cb(UI_NET_EVT_START, NULL);
+-    /* Provisioning framework initialization */
+-    wifi_prov_mgr_config_t config = {
+-        .scheme = wifi_prov_scheme_ble,
+-        .scheme_event_handler = WIFI_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM
+-    };
+-    ESP_ERROR_CHECK(wifi_prov_mgr_init(config));
+-
+-    /* If device is not yet provisioned start provisioning service */
+-    bool provisioned = false;
+-    ESP_ERROR_CHECK(wifi_prov_mgr_is_provisioned(&provisioned));
+-    if (!provisioned) {
+-        ESP_LOGI(TAG, "Starting provisioning");
+-        ui_net_config_update_cb(UI_NET_EVT_START_PROV, NULL);
+-        ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
+-
+-        /* Get bluetooth broadcast name */
+-        char service_name[12];
+-        esp_err_t err = get_device_service_name(service_name, sizeof(service_name));
+-        if (err != ESP_OK) {
+-            ESP_LOGE(TAG, "get_device_service_name failed %d", err);
+-            return err;
+-        };
+-
+-        /**
+-         * @brief Set product information
+-         *
+-         * @note Please do not change, otherwise the ESP BOX App will not be able to discover the device
+-         *
+-         */
+-        uint8_t mfg[] = { 0xe5, 0x02, 'N', 'o', 'v', 'a', 0x00, 0x02, 0x00, 0xF0, 0x01, 0x00 };
+-        err = wifi_prov_scheme_ble_set_mfg_data(mfg, sizeof(mfg));
+-        if (err != ESP_OK) {
+-            ESP_LOGE(TAG, "wifi_prov_scheme_ble_set_mfg_data failed %d", err);
+-            return err;
+-        }
+-
+-        /* Start provisioning */
+-        ESP_ERROR_CHECK(wifi_prov_mgr_start_provisioning(WIFI_PROV_SECURITY_1, NULL, service_name, NULL));
+-        app_wifi_print_qr(service_name);
+-        ui_net_config_update_cb(UI_NET_EVT_GET_NAME, NULL);
+-        ESP_LOGI(TAG, "Provisioning Started. Name : %s", service_name);
+-    } else {
+-        ESP_LOGI(TAG, "Already provisioned, starting Wi-Fi STA");
+-        wifi_prov_mgr_deinit();
+-        wifi_init_sta();
++    ui_net_config_update_cb(UI_NET_EVT_START_CONNECT, NULL);
++    while (!esphub_station_has_ip()) {
++        xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_EVENT, false, true, pdMS_TO_TICKS(1000));
+     }
+-
+-    xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_EVENT, false, true, portMAX_DELAY);
++    s_connected = true;
++    ui_acquire();
++    ui_main_status_bar_set_wifi(true);
++    ui_release();
+     ui_net_config_update_cb(UI_NET_EVT_WIFI_CONNECTED, NULL);
+     app_sntp_init();
+-
+     return ESP_OK;
+ }
+ 
+ bool app_wifi_is_connected(void)
+ {
+-    return s_connected;
++    return s_connected || esphub_station_has_ip();
+ }
+ 
+ esp_err_t app_wifi_get_wifi_ssid(char *ssid, size_t len)
+ {
+-    wifi_config_t wifi_cfg;
++    wifi_ap_record_t ap = {0};
++    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK && ap.ssid[0] != '\0') {
++        strncpy(ssid, (const char *)ap.ssid, len - 1);
++        ssid[len - 1] = '\0';
++        return ESP_OK;
++    }
++    wifi_config_t wifi_cfg = {0};
+     if (esp_wifi_get_config(WIFI_IF_STA, &wifi_cfg) != ESP_OK) {
+         return ESP_FAIL;
+     }
+-    strncpy(ssid, (const char *)wifi_cfg.sta.ssid, len);
++    strncpy(ssid, (const char *)wifi_cfg.sta.ssid, len - 1);
++    ssid[len - 1] = '\0';
+     return ESP_OK;
+ }
+diff --git a/examples/factory_demo/main/gui/ui_net_config.c b/examples/factory_demo/main/gui/ui_net_config.c
+index eb921ab..1a2f7b4 100644
+--- a/examples/factory_demo/main/gui/ui_net_config.c
++++ b/examples/factory_demo/main/gui/ui_net_config.c
+@@ -4,7 +4,6 @@
+  * SPDX-License-Identifier: Unlicense OR CC0-1.0
+  */
+ 
+-#include <wifi_provisioning/manager.h>
+ #include "esp_log.h"
+ #include "bsp_board.h"
+ #include "lvgl.h"
+diff --git a/examples/factory_demo/main/main.c b/examples/factory_demo/main/main.c
+index 6e58ecb..60b3312 100644
+--- a/examples/factory_demo/main/main.c
++++ b/examples/factory_demo/main/main.c
+@@ -90,13 +90,7 @@ static esp_err_t audio_mute_function(AUDIO_PLAYER_MUTE_SETTING setting)
+ void app_main(void)
+ {
+     ESP_LOGI(TAG, "Compile time: %s %s", __DATE__, __TIME__);
+-    /* Initialize NVS. */
+-    esp_err_t err = nvs_flash_init();
+-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+-        ESP_ERROR_CHECK(nvs_flash_erase());
+-        err = nvs_flash_init();
+-    }
+-    ESP_ERROR_CHECK(err);
++    /* EspHub already initialized NVS; never erase NVS here. */
+     ESP_ERROR_CHECK(settings_read_parameter_from_nvs());
+ #if !SR_RUN_TEST && MEMORY_MONITOR
+     sys_monitor_start(); // Logs should be reduced during SR testing
+diff --git a/examples/factory_demo/main/rmaker/app_rmaker.c b/examples/factory_demo/main/rmaker/app_rmaker.c
+index 280124a..3c31afb 100644
+--- a/examples/factory_demo/main/rmaker/app_rmaker.c
++++ b/examples/factory_demo/main/rmaker/app_rmaker.c
+@@ -7,208 +7,34 @@
+ #include <esp_log.h>
+ #include <freertos/FreeRTOS.h>
+ #include <freertos/task.h>
+-#include <nvs_flash.h>
+ 
+-#include <esp_rmaker_core.h>
+-#include <esp_rmaker_ota.h>
+-#include <esp_rmaker_schedule.h>
+-#include <esp_rmaker_common_events.h>
+-#include <esp_rmaker_standard_devices.h>
+-#include <esp_rmaker_standard_params.h>
+-#include "esp_rmaker_utils.h"
+-
+-#include "bsp_board.h"
+-#include "bsp/esp-bsp.h"
+-#include <device_driver.h>
+-#include "esp_check.h"
++#include "app_rmaker.h"
+ #include "app_wifi.h"
+-#include "app_sr.h"
+-#include "rmaker_devices.h"
+-#include "settings.h"
+-#include "app_led.h"
+ #include "ui_main.h"
+ #include "ui_net_config.h"
+ 
+ static const char *TAG = "rmaker_main";
++static bool g_is_connected = false;
+ 
+-static bool g_is_connected = 0;
+-
+-static esp_err_t esp_box_init(void)
+-{
+-    const board_res_desc_t *brd = bsp_board_get_description();
+-    const sys_param_t *param = settings_get_parameter();
+-    uint16_t h;
+-    uint8_t s, v;
+-    app_pwm_led_get_customize_color(&h, &s, &v);
+-    uint8_t id_list[8];
+-    uint8_t cmd_num;
+-    cmd_num = app_sr_search_cmd_from_user_cmd(SR_CMD_LIGHT_ON, id_list, sizeof(id_list));
+-    ESP_RETURN_ON_FALSE(cmd_num > 0, ESP_FAIL, TAG, "not found sr command: light on");
+-    const sr_cmd_t *cmd_light_on = app_sr_get_cmd_from_id(id_list[0]);
+-    cmd_num = app_sr_search_cmd_from_user_cmd(SR_CMD_LIGHT_OFF, id_list, sizeof(id_list));
+-    ESP_RETURN_ON_FALSE(cmd_num > 0, ESP_FAIL, TAG, "not found sr command: light off");
+-    const sr_cmd_t *cmd_light_off = app_sr_get_cmd_from_id(id_list[0]);
+-    cmd_num = app_sr_search_cmd_from_user_cmd(SR_CMD_CUSTOMIZE_COLOR, id_list, sizeof(id_list));
+-    ESP_RETURN_ON_FALSE(cmd_num > 0, ESP_FAIL, TAG, "not found sr command: customize color");
+-    const sr_cmd_t *cmd_cc = app_sr_get_cmd_from_id(id_list[0]);
+-    char cmd_json[768] = {0};
+-    snprintf(cmd_json, sizeof(cmd_json),
+-             "[{\"status\":1,\"voice\":\"%s\",\"lang\":%u,\"str\":\"%s\"},"
+-             "{\"status\":0,\"voice\":\"%s\",\"lang\":%u,\"str\":\"%s\"},"
+-             "{\"hue\":%d,\"saturation\":%d,\"value\":%d,\"voice\":\"%s\",\"lang\":%u,\"str\":\"%s\"}]",
+-             cmd_light_on->phoneme, param->sr_lang, cmd_light_on->str,
+-             cmd_light_off->phoneme, param->sr_lang, cmd_light_off->str,
+-             h, s, v, cmd_cc->phoneme, param->sr_lang, cmd_cc->str);
+-    esp_box_light_param_t def_light_param = {
+-        .gpio_r = brd->PMOD2->row1[1],
+-        .gpio_g = brd->PMOD2->row1[2],
+-        .gpio_b = brd->PMOD2->row1[3],
+-        .hue = 0,
+-        .brightness = 100,
+-        .saturation = 100,
+-        .power = false,
+-        .name = "Light",
+-        .unique_name = "Light",
+-        .voice_cmd = cmd_json,
+-    };
+-    esp_box_light_cb_t *def_light_cb = calloc(1, sizeof(esp_box_light_cb_t));
+-    def_light_cb->color_cb = app_driver_set_light_color;
+-    def_light_cb->gpio_cb = app_driver_set_light_gpio;
+-    def_light_cb->status_cb = app_driver_set_light_power;
+-    def_light_cb->voice_cb = app_driver_set_light_voice;
+-    esp_box_light_device_create(def_light_param, def_light_cb);
+-    app_driver_light_init(def_light_param.unique_name, def_light_param.gpio_r, def_light_param.gpio_g,
+-                          def_light_param.gpio_b, def_light_param.hue, def_light_param.saturation, def_light_param.brightness,
+-                          def_light_param.power, def_light_param.voice_cmd);
+-
+-    esp_box_switch_param_t def_switch_param = {
+-        .gpio = brd->PMOD2->row1[0],
+-        .active_level = 1,
+-        .power = false,
+-        .name = "Switch",
+-        .unique_name = "Switch",
+-        .voice_cmd = "[{\"status\":1,\"voice\":\"da kai kai guan\",\"zh\":\"打开开关\"},"
+-        "{\"status\":0,\"voice\":\"guan bi kai guan\",\"zh\":\"关闭开关\"}]",
+-    };
+-    esp_box_switch_cb_t *def_switch_cb = calloc(1, sizeof(esp_box_switch_cb_t));
+-    def_switch_cb->gpio_cb = app_driver_set_switch_gpio;
+-    def_switch_cb->status_cb = app_driver_set_switch_power;
+-    def_switch_cb->voice_cb = app_driver_set_switch_voice;
+-    esp_box_switch_device_create(def_switch_param, def_switch_cb);
+-    app_driver_switch_init(def_switch_param.unique_name, def_switch_param.gpio, def_switch_param.active_level, def_switch_param.power, def_switch_param.voice_cmd);
+-
+-    esp_box_fan_param_t def_fan_param = {
+-        .gpio = brd->PMOD2->row2[0],
+-        .active_level = 1,
+-        .power = false,
+-        .name = "Fan",
+-        .unique_name = "Fan",
+-        .voice_cmd = "[{\"status\":1,\"voice\":\"da kai feng shan\",\"zh\":\"打开风扇\"},"
+-        "{\"status\":0,\"voice\":\"guan bi feng shan\",\"zh\":\"关闭风扇\"}]",
+-    };
+-    esp_box_fan_cb_t *def_fan_cb = calloc(1, sizeof(esp_box_fan_cb_t));
+-    def_fan_cb->gpio_cb = app_driver_set_fan_gpio;
+-    def_fan_cb->status_cb = app_driver_set_fan_power;
+-    def_fan_cb->voice_cb = app_driver_set_fan_voice;
+-    esp_box_fan_device_create(def_fan_param, def_fan_cb);
+-    app_driver_fan_init(def_fan_param.unique_name, def_fan_param.gpio, def_fan_param.power, def_fan_param.voice_cmd);
+-
+-    return ESP_OK;
+-}
+-
+-/* This executes in the context of default event loop task */
+-static void event_handler(void *arg, esp_event_base_t event_base,
+-                          int32_t event_id, void *event_data)
++static void net_status_task(void *args)
+ {
+-    if (event_base != RMAKER_COMMON_EVENT) {
+-        return;
+-    }
+-    switch (event_id) {
+-    case RMAKER_MQTT_EVENT_CONNECTED:
+-        g_is_connected = 1;
+-        ESP_LOGI(TAG, "RMAKER connected");
++    (void)args;
++    app_wifi_init();
++    if (app_wifi_start() == ESP_OK) {
++        g_is_connected = true;
+         ui_net_config_update_cb(UI_NET_EVT_CLOUD_CONNECTED, NULL);
+         ui_acquire();
+-        ui_main_status_bar_set_cloud(g_is_connected);
+-        ui_release();
+-        break;
+-    case RMAKER_MQTT_EVENT_DISCONNECTED:
+-        g_is_connected = 0;
+-        ESP_LOGI(TAG, "RMAKER disconnected");
+-        ui_acquire();
+-        ui_main_status_bar_set_cloud(g_is_connected);
++        ui_main_status_bar_set_cloud(true);
+         ui_release();
+-    default:
+-        break;
++    } else {
++        ESP_LOGW(TAG, "Wi-Fi status task ended before connection");
+     }
+-}
+-
+-static void rmaker_task(void *args)
+-{
+-    /* Initialize Wi-Fi. Note that, this should be called before esp_rmaker_node_init()
+-     */
+-    app_wifi_init();
+-
+-    /* Initialize the ESP RainMaker Agent.
+-     * Note that this should be called after app_wifi_init() but before app_wifi_start()
+-     * */
+-    esp_rmaker_config_t rainmaker_cfg = {
+-        .enable_time_sync = false,
+-    };
+-    esp_rmaker_node_t *node = esp_rmaker_node_init(&rainmaker_cfg, "ESP-box", "esp.node.box");
+-    if (!node) {
+-        ESP_LOGE(TAG, "Could not initialise node. Aborting!!!");
+-        vTaskDelay(5000 / portTICK_PERIOD_MS);
+-        abort();
+-    }
+-
+-    /* Initialize Box devices. */
+-    ESP_ERROR_CHECK(esp_box_init());
+-
+-    /* Enable OTA */
+-    // esp_rmaker_ota_config_t ota_config = {
+-    //     .server_cert = ESP_RMAKER_OTA_DEFAULT_SERVER_CERT,
+-    // };
+-    // esp_rmaker_ota_enable(&ota_config, OTA_USING_TOPICS);
+-
+-    /* Enable timezone service. */
+-    esp_rmaker_timezone_service_enable();
+-
+-    esp_rmaker_system_serv_config_t serv_config = {
+-        .flags = SYSTEM_SERV_FLAGS_ALL,
+-        .reset_reboot_seconds = 2,
+-    };
+-    esp_rmaker_system_service_enable(&serv_config);
+-
+-    /* Enable insights service. */
+-    // app_insights_enable();
+-
+-    ESP_ERROR_CHECK(esp_event_handler_register(RMAKER_COMMON_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
+-
+-    /* Start rmaker core. */
+-    esp_rmaker_start();
+-
+-    /* Start the Wi-Fi. */
+-    esp_err_t err = app_wifi_start();
+-    if (err != ESP_OK) {
+-        ESP_LOGE(TAG, "Could not start Wifi");
+-    }
+-
+     vTaskDelete(NULL);
+ }
+ 
+-static void wifi_credential_reset(void *handle, void *arg)
+-{
+-    ESP_LOGW(TAG, "WiFi credential reset");
+-    esp_rmaker_wifi_reset(0, 2);
+-}
+-
+ void app_rmaker_start(void)
+ {
+-#if CONFIG_BSP_BOARD_ESP32_S3_BOX || CONFIG_ESP32_S3_BOX_LITE_BOARD
+-    bsp_btn_register_callback(BOARD_BTN_ID_BOOT, BUTTON_LONG_PRESS_START, wifi_credential_reset, NULL);
+-#endif
+-    BaseType_t ret_val = xTaskCreatePinnedToCore(rmaker_task, "RMaker Task", 6 * 1024, NULL, 1, NULL, 0);
++    BaseType_t ret_val = xTaskCreatePinnedToCore(net_status_task, "NetStatus", 4 * 1024, NULL, 1, NULL, 0);
+     ESP_ERROR_CHECK_WITHOUT_ABORT((pdPASS == ret_val) ? ESP_OK : ESP_FAIL);
+ }
+ 
+diff --git a/examples/factory_demo/main/settings.c b/examples/factory_demo/main/settings.c
+index 43aed1d..2f16c39 100644
+--- a/examples/factory_demo/main/settings.c
++++ b/examples/factory_demo/main/settings.c
+@@ -29,7 +29,7 @@ static const sys_param_t g_default_sys_param = {
+ 
+ static esp_err_t settings_check(sys_param_t *param)
+ {
+-    esp_err_t ret;
++    esp_err_t ret = ESP_OK;
+     ESP_GOTO_ON_FALSE(param->sr_lang < SR_LANG_MAX, ESP_ERR_INVALID_ARG, reset, TAG, "language incorrect");
+     ESP_GOTO_ON_FALSE(param->volume <= 100, ESP_ERR_INVALID_ARG, reset, TAG, "volume incorrect");
+     return ret;

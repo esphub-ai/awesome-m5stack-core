@@ -1,0 +1,13 @@
+{
+  "id": "69b49af6-b147-48b5-9095-9ae51c9d732a",
+  "name": "CoreS3 Factory Demo",
+  "description": "Run the M5Stack CoreS3-Box factory demo firmware featuring an LVGL touch interface, built-in MP3 media player over the AW88298 speaker amplifier, smart device control UI, and Wi-Fi status display.",
+  "boards": [
+    "m5stack/cores3"
+  ],
+  "upstream": "https://github.com/m5stack/CoreS3-Box/tree/5bfae0f56bf370a9ca735e9e9cd10a4d36ceca26/examples/factory_demo",
+  "tags": [
+    "factory"
+  ],
+  "author_id": "m5stack"
+}

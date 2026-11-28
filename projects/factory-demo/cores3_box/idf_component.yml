@@ -1,0 +1,9 @@
+dependencies:
+  chmorgan/esp-audio-player: "1.0.4"
+  chmorgan/esp-file-iterator: "1.0.0"
+  chmorgan/esp-libhelix-mp3: "1.0.3"
+  espressif/es7210: "~1.0.0"
+  espressif/button: "^2"
+  espressif/esp_lcd_touch_ft5x06: "^1"
+  espressif/esp_lvgl_port: "^1"
+  joltwallet/littlefs: "^1.16.0"
