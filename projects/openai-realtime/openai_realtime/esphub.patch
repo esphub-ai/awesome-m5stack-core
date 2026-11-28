@@ -1,0 +1,255 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index a1dda0e..9c3700c 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -18,13 +18,7 @@ static esp_timer_handle_t s_monitor_timer;
+ #endif // CONFIG_ENABLE_HEAP_MONITOR
+ 
+ extern "C" void app_main(void) {
+-  esp_err_t ret = nvs_flash_init();
+-  if (ret == ESP_ERR_NVS_NO_FREE_PAGES ||
+-      ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+-    ESP_ERROR_CHECK(nvs_flash_erase());
+-    ret = nvs_flash_init();
+-  }
+-  ESP_ERROR_CHECK(ret);
++  // EspHub already initialized NVS and the default event loop.
+ 
+ #ifdef CONFIG_ENABLE_HEAP_MONITOR
+   esp_timer_create_args_t timer_args = {
+@@ -47,7 +41,10 @@ extern "C" void app_main(void) {
+   cfg.internal_mic = false;
+   M5.begin(cfg);
+ 
+-  ESP_ERROR_CHECK(esp_event_loop_create_default());
++  esp_err_t loop_err = esp_event_loop_create_default();
++  if (loop_err != ESP_OK && loop_err != ESP_ERR_INVALID_STATE) {
++    ESP_ERROR_CHECK(loop_err);
++  }
+   peer_init();
+   oai_wifi();
+   
+diff --git a/src/webrtc.cpp b/src/webrtc.cpp
+index fd2ee5b..a13c1bb 100644
+--- a/src/webrtc.cpp
++++ b/src/webrtc.cpp
+@@ -1,5 +1,4 @@
+ #ifndef LINUX_BUILD
+-#include <driver/i2s.h>
+ #include <opus.h>
+ #endif
+ 
+diff --git a/src/wifi.cpp b/src/wifi.cpp
+index 066425c..032690f 100644
+--- a/src/wifi.cpp
++++ b/src/wifi.cpp
+@@ -2,11 +2,9 @@
+ #include <esp_event.h>
+ #include <esp_log.h>
+ #include <esp_wifi.h>
+-#include <qrcode.h>
++#include <esp_netif.h>
+ 
+ #ifdef CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-#include <wifi_provisioning/manager.h>
+-#include <wifi_provisioning/scheme_softap.h>
+ #include <esp_http_server.h>
+ #include <nvs.h>
+ #include <mdns.h>
+@@ -287,7 +285,7 @@ static esp_err_t config_http_post_handler(httpd_req_t* req)
+   buf[buf_len - 1] = '\0';
+   // Trim the newline character
+   size_t line_len = strnlen(buf.data(), buf_len - 1);
+-  if( buf[line_len - -1] == '\n' ) {
++  if( line_len > 0 && buf[line_len - 1] == '\n' ) {
+     buf[line_len - 1] = '\0';
+   }
+ 
+@@ -360,7 +358,7 @@ static esp_err_t  oai_config_httpd_start()
+   }
+   
+   // Start mDNS
+-  if( auto err = mdns_init(); err != ESP_OK ) {
++  if( auto err = mdns_init(); err != ESP_OK && err != ESP_ERR_INVALID_STATE ) {
+     ESP_LOGE(LOG_TAG, "Failed to initialize mDNS - %d", err);
+     return err;
+   }
+@@ -395,161 +393,38 @@ esp_err_t oai_get_api_uri(std::string& api_uri)
+ 
+ static bool g_wifi_connected = false;
+ 
++static bool esphub_station_has_ip(void) {
++  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
++  if (!sta) {
++    return false;
++  }
++  esp_netif_ip_info_t ip_info = {};
++  return esp_netif_get_ip_info(sta, &ip_info) == ESP_OK && ip_info.ip.addr != 0;
++}
++
+ static void oai_event_handler(void *arg, esp_event_base_t event_base,
+                               int32_t event_id, void *event_data) {
+-  static int s_retry_num = 0;
+-  if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+-    if (s_retry_num < 5) {
+-      esp_wifi_connect();
+-      s_retry_num++;
+-      ESP_LOGI(LOG_TAG, "retry to connect to the AP");
+-    }
+-    ESP_LOGI(LOG_TAG, "connect to the AP fail");
+-  } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
++  (void)arg;
++  if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+     ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+     ESP_LOGI(LOG_TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
+     g_wifi_connected = true;
+   }
+-
+-#ifdef CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-  if( event_base == WIFI_PROV_EVENT ) {
+-    switch( event_id ) {
+-      case WIFI_PROV_START:
+-        ESP_LOGI(LOG_TAG, "Provisioning started");
+-        break;
+-      case WIFI_PROV_CRED_RECV: {
+-        wifi_sta_config_t *wifi_sta_cfg = (wifi_sta_config_t *)event_data;
+-        ESP_LOGI(LOG_TAG, "Received Wi-Fi credentials. SSID: %s, Password: %s",
+-                 (char *)wifi_sta_cfg->ssid, (char *)wifi_sta_cfg->password);
+-        break;
+-      }
+-      case WIFI_PROV_CRED_FAIL: {
+-        wifi_prov_sta_fail_reason_t *reason = (wifi_prov_sta_fail_reason_t *)event_data;
+-        ESP_LOGE(LOG_TAG, "Provisioning failed! Reason : %s",
+-                 (*reason == WIFI_PROV_STA_AUTH_ERROR) ? "Wi-Fi station authentication failed" : "Wi-Fi station DHCP client failed");
+-        break;
+-      }
+-      case WIFI_PROV_CRED_SUCCESS:
+-        ESP_LOGI(LOG_TAG, "Provisioning successful");
+-        break;
+-      case WIFI_PROV_END:
+-        ESP_LOGI(LOG_TAG, "Provisioning ended");
+-        wifi_prov_mgr_deinit();
+-        break;
+-    }
+-  }
+-#endif // CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-}
+-
+-#ifdef CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-static void wifi_prov_print_qr(const char *name, const char *username, const char *pop)
+-{
+-    assert(name);
+-    if( pop ) {
+-        assert(username);
+-    }
+-
+-    constexpr const char* transport = "softap";
+-    constexpr const char* PROV_QR_VERSION = "v1";
+-
+-    std::vector<char> payload;
+-    payload.resize(150);
+-
+-    if (pop) {
+-        snprintf(payload.data(), payload.size(), "{\"ver\":\"%s\",\"name\":\"%s\"" \
+-                    ",\"username\":\"%s\",\"pop\":\"%s\",\"transport\":\"%s\"}",
+-                    PROV_QR_VERSION, name, username, pop, transport);
+-    } else {
+-        snprintf(payload.data(), payload.size(), "{\"ver\":\"%s\",\"name\":\"%s\"" \
+-                    ",\"transport\":\"%s\"}",
+-                    PROV_QR_VERSION, name, transport);
+-    }
+-    ESP_LOGI(LOG_TAG, "Scan this QR code from the provisioning application for Provisioning.");
+-    esp_qrcode_config_t cfg = ESP_QRCODE_CONFIG_DEFAULT();
+-    esp_qrcode_generate(&cfg, payload.data());
+-    ESP_LOGI(LOG_TAG, "If QR code is not visible, copy paste the below URL in a browser.\n%s?data=%s", QRCODE_BASE_URL, payload.data());
+ }
+-#endif
+ 
+ void oai_wifi(void) {
+-  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+-                                             &oai_event_handler, NULL));
++  // EspHub owns Wi-Fi station setup and credentials; wait for STA IP here.
+   ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                              &oai_event_handler, NULL));
+-#ifdef CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_PROV_EVENT, ESP_EVENT_ANY_ID, &oai_event_handler, NULL));
+-  ESP_ERROR_CHECK(esp_event_handler_register(PROTOCOMM_SECURITY_SESSION_EVENT, ESP_EVENT_ANY_ID, &oai_event_handler, NULL));
+-#endif // CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-
+-  ESP_ERROR_CHECK(esp_netif_init());
+-  esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
+-  assert(sta_netif);
++  g_wifi_connected = esphub_station_has_ip();
++  while (!g_wifi_connected && !esphub_station_has_ip()) {
++    vTaskDelay(pdMS_TO_TICKS(200));
++  }
++  g_wifi_connected = true;
+ 
+ #ifdef CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-  esp_netif_create_default_wifi_ap();
+-#endif // CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-
+-  wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+-  ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+-
+-#ifndef CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-  // Start WiFi in station mode
+-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+-  ESP_ERROR_CHECK(esp_wifi_start());
+-
+-  ESP_LOGI(LOG_TAG, "Connecting to WiFi SSID: %s", CONFIG_WIFI_SSID);
+-  wifi_config_t wifi_config;
+-  memset(&wifi_config, 0, sizeof(wifi_config));
+-  strncpy((char *)wifi_config.sta.ssid, (char *)CONFIG_WIFI_SSID,
+-          sizeof(wifi_config.sta.ssid));
+-  strncpy((char *)wifi_config.sta.password, (char *)CONFIG_WIFI_PASSWORD,
+-          sizeof(wifi_config.sta.password));
+-
+-  ESP_ERROR_CHECK(esp_wifi_set_config(
+-      static_cast<wifi_interface_t>(ESP_IF_WIFI_STA), &wifi_config));
+-  ESP_ERROR_CHECK(esp_wifi_connect());
+-#else // CONFIG_USE_WIFI_PROVISIONING_SOFTAP
+-  wifi_prov_mgr_config_t config = {
+-      .scheme = wifi_prov_scheme_softap,
+-      .scheme_event_handler = WIFI_PROV_EVENT_HANDLER_NONE,
+-      .app_event_handler = WIFI_PROV_EVENT_HANDLER_NONE,
+-  };
+-  ESP_ERROR_CHECK(wifi_prov_mgr_init(config));
+-
+   bool reset_provisioning = bsp_check_reset_provisioning();
+ 
+-  bool provisioned = false;
+-  ESP_ERROR_CHECK(wifi_prov_mgr_is_provisioned(&provisioned));
+-
+-  if (!provisioned || reset_provisioning) {
+-    // Not provisioned, start provisioning via SoftAP
+-    ESP_LOGI(LOG_TAG, "Starting provisioning");
+-    const auto security = WIFI_PROV_SECURITY_2;
+-    const char* service_name = "OAI_RES_WIFI";
+-    const char* service_key = nullptr;
+-    wifi_prov_security2_params_t sec2_params = {};
+-    sec2_params.salt = sec2_salt;
+-    sec2_params.salt_len = sizeof(sec2_salt);
+-    sec2_params.verifier = sec2_verifier;
+-    sec2_params.verifier_len = sizeof(sec2_verifier);
+-
+-    ESP_ERROR_CHECK(wifi_prov_mgr_start_provisioning(security, &sec2_params, service_name, service_key));
+-
+-    wifi_prov_print_qr(service_name, EXAMPLE_PROV_SEC2_USERNAME, EXAMPLE_PROV_SEC2_PWD);
+-
+-    wifi_prov_mgr_wait();
+-  } else {
+-    ESP_LOGI(LOG_TAG, "Already provisioned, starting WiFi");
+-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+-    ESP_ERROR_CHECK(esp_wifi_start());
+-    ESP_ERROR_CHECK(esp_wifi_connect());
+-  }
+-
+-  // block until we get an IP address
+-  while (!g_wifi_connected) {
+-    vTaskDelay(pdMS_TO_TICKS(200));
+-  }
+-
+   bool has_api_key = false;
+   if( auto err = oai_has_api_key(has_api_key); err != ESP_OK || !has_api_key || reset_provisioning ) {
+     ESP_LOGW(LOG_TAG, "API key not set");

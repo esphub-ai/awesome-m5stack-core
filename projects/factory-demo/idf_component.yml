@@ -1,0 +1,3 @@
+dependencies:
+  cores3_box:
+    path: "${EH_PROJECT_DIR}/cores3_box"

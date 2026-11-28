@@ -1,0 +1,11 @@
+{
+  "id": "74d2c577-b573-4aef-8b3b-757941e7b85a",
+  "name": "XiaoZhi AI Voice Assistant",
+  "description": "Run the open-source XiaoZhi ESP32 AI voice assistant on M5Stack CoreS3 with LVGL display UI, FT6336 touch controls, AW88298/ES7210 full-duplex audio, GC0308 camera support, and WebSocket/MQTT voice streaming.",
+  "boards": [
+    "m5stack/cores3"
+  ],
+  "upstream": "https://github.com/78/xiaozhi-esp32/tree/e8d8a4010788afd60f0c8aa3b2e3d0a7bb8f02e5",
+  "tags": [],
+  "author_id": "78"
+}
