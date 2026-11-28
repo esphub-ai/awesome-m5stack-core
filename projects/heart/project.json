@@ -5,5 +5,9 @@
   "boards": [
     "m5stack/corematrix"
   ],
-  "upstream": "https://docs.m5stack.com/en/arduino/corematrix/program"
+  "upstream": "https://docs.m5stack.com/en/arduino/corematrix/program",
+  "tags": [
+    "example"
+  ],
+  "author_id": "m5stack"
 }
