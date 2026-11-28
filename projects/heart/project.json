@@ -1,0 +1,9 @@
+{
+  "id": "a8fccaa3-8c5e-4b0c-94de-73ece2f8dc05",
+  "name": "CoreMatrix Heart",
+  "description": "Draw a heart from a 16-row bitmap on the LED matrix. Edit the bitmap to design a different icon.",
+  "boards": [
+    "m5stack/corematrix"
+  ],
+  "upstream": "https://docs.m5stack.com/en/arduino/corematrix/program"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "ccbece66-e1f7-4f84-9234-3dd2a650dcf9",
+  "name": "Basic v2.7 Scroll Text",
+  "description": "Scroll multilingual text on the display with an offscreen canvas. Replace the string or adjust the font and scroll speed.",
+  "boards": [
+    "m5stack/basic-v27"
+  ],
+  "upstream": "https://github.com/m5stack/M5GFX/blob/28d47949bdc84f30881623476f555398e2194313/examples/Basic/LongTextScroll/LongTextScroll.ino"
+}
