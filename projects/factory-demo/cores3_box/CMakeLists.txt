@@ -83,6 +83,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_compile_options(${COMPONENT_LIB} PRIVATE
         -Wno-format
         -Wno-deprecated-declarations
+        -Wno-enum-int-mismatch
         -Wno-unused-function
         -Wno-unused-variable
         -Wno-missing-field-initializers
