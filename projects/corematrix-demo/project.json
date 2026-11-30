@@ -6,5 +6,26 @@
     "m5stack/corematrix"
   ],
   "tags": [],
-  "author_id": "esphub"
+  "author_id": "esphub",
+  "images": [
+    {
+      "file": "images/cover.png",
+      "is_cover": true
+    },
+    {
+      "file": "images/launcher.png"
+    },
+    {
+      "file": "images/sand.png"
+    },
+    {
+      "file": "images/snake.png"
+    },
+    {
+      "file": "images/board.png"
+    },
+    {
+      "file": "images/status.png"
+    }
+  ]
 }
