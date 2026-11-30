@@ -51,6 +51,7 @@ test("repository passes full manifest and entrypoint validation", async () => {
   const { sdk, projects } = await validateRepo();
   assert.match(sdk.tag, /^v\d+\.\d+\.\d+/);
   const expectedSlugs = [
+    "corematrix-demo",
     "factory-demo",
     "openai-realtime",
     "xiaozhi",
@@ -69,7 +70,7 @@ test("repository passes full manifest and entrypoint validation", async () => {
     }
     assert.equal(p.repo_path, `projects/${p.slug}`);
   }
-  assert.equal(totalTargets, 3);
+  assert.equal(totalTargets, 4);
 });
 
 test("detectImageContentType checks magic headers and extensions", () => {

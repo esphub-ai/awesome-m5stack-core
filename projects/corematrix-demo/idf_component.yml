@@ -1,0 +1,9 @@
+dependencies:
+  m5stack/m5unified:
+    git: https://github.com/m5stack/M5Unified.git
+    version: fb20bf98cf73416bf15e004cd4b2237972900f7d
+    require: public
+  m5stack/m5gfx:
+    git: https://github.com/m5stack/M5GFX.git
+    version: 504242a08f9f0518455596316cd83e92c66aeb10
+    require: public
