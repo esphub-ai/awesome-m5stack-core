@@ -14,11 +14,14 @@ EspHub projects and pure ESP-IDF firmware ports for the **M5Stack Core** series 
 
 ## Projects
 
-| Slug | Name | Boards | Upstream | EspHub Project ID |
-|---|---|---|---|---|
-| `factory-demo` | CoreS3 Factory Demo | `m5stack/cores3` | [m5stack/CoreS3-Box](https://github.com/m5stack/CoreS3-Box) (`examples/factory_demo`) | `69b49af6-b147-48b5-9095-9ae51c9d732a` |
-| `openai-realtime` | OpenAI Realtime Voice Assistant | `m5stack/cores3` | [ciniml/openai-realtime-embedded-sdk](https://github.com/ciniml/openai-realtime-embedded-sdk) | `a0737ab7-f2f3-4145-9b36-606d414dbe57` |
-| `xiaozhi` | XiaoZhi AI Voice Assistant | `m5stack/cores3` | [78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) (`v2.4.2`) | `74d2c577-b573-4aef-8b3b-757941e7b85a` |
+| Slug | Name | Boards | EspHub Project ID |
+|---|---|---|---|
+| `core-display-rotation` | M5Stack Basic and Fire Display Rotation | `m5stack/basic-v27`, `m5stack/fire-v27` | `08ef1e59-1f1c-4226-a080-b9222ea93bdd` |
+| `core2-display` | Core2 LVGL Display | `m5stack/core2` | `5243f193-a992-4ef4-a410-2d9a77c50fd0` |
+| `corematrix-demo` | CoreMatrix User Demo | `m5stack/corematrix` | `945bc15b-ad8b-4cfa-b1f0-f6f0ff399ee6` |
+| `factory-demo` | CoreS3 Factory Demo | `m5stack/cores3` | `69b49af6-b147-48b5-9095-9ae51c9d732a` |
+| `openai-realtime` | OpenAI Realtime Voice Assistant | `m5stack/cores3` | `a0737ab7-f2f3-4145-9b36-606d414dbe57` |
+| `xiaozhi` | XiaoZhi AI Voice Assistant | `m5stack/cores3` | `74d2c577-b573-4aef-8b3b-757941e7b85a` |
 
 ## Local Validation & Build
 

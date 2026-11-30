@@ -1,0 +1,3 @@
+dependencies:
+  upstream_display:
+    path: "${EH_PROJECT_DIR}/upstream_display"
