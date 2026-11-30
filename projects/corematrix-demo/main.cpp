@@ -713,9 +713,10 @@ static void sandUpdate(uint32_t now, bool clickA, bool clickB, bool clickC, bool
         else { g_sand.bx = 7.5f; g_sand.by = 7.5f; g_sand.vx = 0.0f; g_sand.vy = 0.0f; }
     }
 
-    // Map BMI270 accel to display-space gravity (rotation=1 on CoreMatrix)
-    float gx = -g_ay;
-    float gy = -g_ax;
+    // Map BMI270 accel (M5Unified >= 0.2.29) to display-space gravity (rotation=1):
+    // +ay -> screen right (+x), +ax -> screen down (+y)
+    float gx = g_ay;
+    float gy = g_ax;
     if (std::fabs(gx) < 0.08f && std::fabs(gy) < 0.08f) {
         gy = 0.5f;
     }
@@ -1170,10 +1171,11 @@ static void statusUpdate(uint32_t now, bool clickA, bool clickB, bool clickC)
         g_canvas.set(7, 10, true); g_canvas.set(8, 10, true);
         g_canvas.set(5, 7, true); g_canvas.set(5, 8, true);
         g_canvas.set(10, 7, true); g_canvas.set(10, 8, true);
-        float gx = -g_ay;
-        float gy = -g_ax;
-        int bx = std::clamp(static_cast<int>(std::lround(7.0f + gx * 8.0f)), 1, 13);
-        int by = std::clamp(static_cast<int>(std::lround(7.0f + gy * 8.0f)), 1, 13);
+        float gx = g_ay;
+        float gy = g_ax;
+        // Spirit level bubble floats opposite to gravity (toward the raised side)
+        int bx = std::clamp(static_cast<int>(std::lround(7.0f - gx * 8.0f)), 1, 13);
+        int by = std::clamp(static_cast<int>(std::lround(7.0f - gy * 8.0f)), 1, 13);
         g_canvas.fillRect(bx, by, 2, 2, true);
     } else {
         // Wi-Fi / EspHub connectivity + live 3-button tester
