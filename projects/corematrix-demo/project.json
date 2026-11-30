@@ -1,0 +1,13 @@
+{
+  "id": "945bc15b-ad8b-4cfa-b1f0-f6f0ff399ee6",
+  "name": "CoreMatrix User Demo",
+  "description": "Multi-capability native ESP-IDF demo for M5Stack CoreMatrix featuring an icon-carousel launcher and 6 interactive apps: SNTP Matrix Clock/Pomodoro, BMI270 Gravity Sand & Ball Physics, 3-Button Pixel Snake, Conway's Game of Life, EspHub Remote Message & Pixel Art Board, and Hardware/Battery/Level Diagnostics.",
+  "boards": [
+    "m5stack/corematrix"
+  ],
+  "tags": [
+    "demo",
+    "example"
+  ],
+  "author_id": "esphub"
+}
