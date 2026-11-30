@@ -9,5 +9,17 @@
   "upstream": "https://github.com/espressif/esp-bsp/tree/f41dbaa49e8943cf273abcd74297341d3791a869/examples/display_rotation",
   "tags": [
     "display"
+  ],
+  "images": [
+    {
+      "file": "images/rotation-0.png",
+      "is_cover": true
+    },
+    {
+      "file": "images/rotation-90.png"
+    },
+    {
+      "file": "images/rotation-180.png"
+    }
   ]
 }

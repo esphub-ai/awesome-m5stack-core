@@ -8,5 +8,20 @@
   "upstream": "https://github.com/espressif/esp-bsp/tree/f41dbaa49e8943cf273abcd74297341d3791a869/examples/display",
   "tags": [
     "display"
+  ],
+  "images": [
+    {
+      "file": "images/arc-animation.png",
+      "is_cover": true
+    },
+    {
+      "file": "images/arc-sweep.png"
+    },
+    {
+      "file": "images/wordmark-fade.png"
+    },
+    {
+      "file": "images/wordmark-complete.png"
+    }
   ]
 }
