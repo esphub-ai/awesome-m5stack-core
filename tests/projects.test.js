@@ -92,7 +92,7 @@ test("planBuilds handles initial push, code edits, metadata-only edits, shared i
   const initial = planBuilds({ allProjects: all, changedFiles: null, sha });
   assert.equal(initial.version, "a".repeat(12));
   assert.equal(initial.buildProjects.length, all.length);
-  assert.equal(initial.buildTargets.length, 3);
+  assert.equal(initial.buildTargets.length, 4);
   assert.equal(initial.publish, true);
 
   const singleEdit = planBuilds({
@@ -125,7 +125,7 @@ test("planBuilds handles initial push, code edits, metadata-only edits, shared i
     eventName: "pull_request",
     sha,
   });
-  assert.equal(sharedEdit.buildTargets.length, 3);
+  assert.equal(sharedEdit.buildTargets.length, 4);
 
   const boardFiltered = planBuilds({
     allProjects: all,
@@ -147,7 +147,7 @@ test("planBuilds handles initial push, code edits, metadata-only edits, shared i
     sha,
   });
   assert.equal(tagged.version, "1.2.3");
-  assert.equal(tagged.buildTargets.length, 3);
+  assert.equal(tagged.buildTargets.length, 4);
   assert.equal(tagged.publish, true);
 });
 
