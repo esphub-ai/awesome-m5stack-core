@@ -1,7 +1,7 @@
 {
   "id": "5243f193-a992-4ef4-a410-2d9a77c50fd0",
   "name": "Core2 LVGL Display",
-  "description": "Run Espressif’s native Core2 display demonstration: three animated color arcs, the Espressif logo and a fade-in wordmark on the 320 × 240 LCD. For Core2 with the AXP192 PMIC.",
+  "description": "EspHub port of espressif/esp-bsp (commit f41dbaa4) for M5Stack Core2. Run Espressif’s native Core2 display demonstration: three animated color arcs, the Espressif logo and a fade-in wordmark on the 320 × 240 LCD. For Core2 with the AXP192 PMIC.",
   "boards": [
     "m5stack/core2"
   ],
