@@ -1,7 +1,7 @@
 {
   "id": "08ef1e59-1f1c-4226-a080-b9222ea93bdd",
   "name": "M5Stack Basic and Fire Display Rotation",
-  "description": "Explore quarter-turn LCD rotation on Basic v2.7 and Fire v2.7 with the physical buttons, LVGL focus and on-screen direction controls.",
+  "description": "EspHub port of espressif/esp-bsp (commit f41dbaa4) for M5Stack Basic v2.7 and M5Stack Fire v2.7. Explore quarter-turn LCD rotation on Basic v2.7 and Fire v2.7 with the physical buttons, LVGL focus and on-screen direction controls.",
   "boards": [
     "m5stack/basic-v27",
     "m5stack/fire-v27"

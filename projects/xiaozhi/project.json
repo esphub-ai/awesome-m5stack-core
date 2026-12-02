@@ -1,7 +1,7 @@
 {
   "id": "74d2c577-b573-4aef-8b3b-757941e7b85a",
   "name": "XiaoZhi AI Voice Assistant",
-  "description": "Run the open-source XiaoZhi ESP32 AI voice assistant on M5Stack CoreS3 with LVGL display UI, FT6336 touch controls, AW88298/ES7210 full-duplex audio, GC0308 camera support, and WebSocket/MQTT voice streaming.",
+  "description": "EspHub port of 78/xiaozhi-esp32 (commit e8d8a401) for M5Stack CoreS3. Run the open-source XiaoZhi ESP32 AI voice assistant on M5Stack CoreS3 with LVGL display UI, FT6336 touch controls, AW88298/ES7210 full-duplex audio, GC0308 camera support, and WebSocket/MQTT voice streaming.",
   "boards": [
     "m5stack/cores3"
   ],
