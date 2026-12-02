@@ -21,7 +21,7 @@ EspHub projects and pure ESP-IDF firmware ports for the **M5Stack Core** series 
 | `corematrix-demo` | CoreMatrix User Demo | `m5stack/corematrix` | `945bc15b-ad8b-4cfa-b1f0-f6f0ff399ee6` |
 | `factory-demo` | CoreS3 Factory Demo | `m5stack/cores3` | `69b49af6-b147-48b5-9095-9ae51c9d732a` |
 | `openai-realtime` | OpenAI Realtime Voice Assistant | `m5stack/cores3` | `a0737ab7-f2f3-4145-9b36-606d414dbe57` |
-| `xiaozhi` | XiaoZhi AI Voice Assistant | `m5stack/cores3` | `74d2c577-b573-4aef-8b3b-757941e7b85a` |
+| `xiaozhi` | XiaoZhi AI Voice Assistant | `m5stack/cores3` | `a75642a4-3cf4-4cd9-aace-cf740ed79418` |
 
 ## Local Validation & Build
 
