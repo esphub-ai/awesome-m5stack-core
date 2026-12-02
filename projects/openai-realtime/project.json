@@ -1,7 +1,7 @@
 {
   "id": "a0737ab7-f2f3-4145-9b36-606d414dbe57",
   "name": "OpenAI Realtime Voice Assistant",
-  "description": "EspHub port of ciniml/openai-realtime-embedded-sdk (commit 1461a150) for M5Stack CoreS3. Run the OpenAI Realtime Embedded SDK on M5Stack CoreS3 for low-latency WebRTC Opus voice conversations using the onboard AW88298 speaker amplifier, ES7210 microphone, and a local web UI for OpenAI API key configuration.",
+  "description": "EspHub port of ciniml/openai-realtime-embedded-sdk (commit 1461a150) for M5Stack CoreS3 and AtomS3. Run the OpenAI Realtime Embedded SDK for low-latency WebRTC Opus voice conversations with a local web UI for OpenAI API key configuration.",
   "boards": [
     "m5stack/cores3"
   ],
