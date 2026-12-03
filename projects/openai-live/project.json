@@ -1,5 +1,5 @@
 {
-  "id": "00000000-0000-4000-8000-000000000002",
+  "id": "4bba8893-f4e9-4dbc-8df8-7314de92c111",
   "name": "OpenAI Live Voice Assistant",
   "description": "EspHub port of openai/openai-live-esp32 (commit fdfcc74a) for M5Stack CoreS3, M5Stack StackChan, and Waveshare ESP32-S3-Touch-AMOLED-1.75. Full-duplex voice assistant powered by the OpenAI Live API over WebRTC/Opus with live streaming transcripts, session usage breakdown, and on-demand camera/servo tools on supported boards. Uses EspHub-managed Wi-Fi and stores your OpenAI API key in NVS via the built-in web setup page (http://<device-ip>/) or USB serial command (live key sk-...).",
   "boards": [

@@ -20,7 +20,7 @@ EspHub projects and pure ESP-IDF firmware ports for the **M5Stack Core** series 
 | `core2-display` | Core2 LVGL Display | `m5stack/core2` | `5243f193-a992-4ef4-a410-2d9a77c50fd0` |
 | `corematrix-demo` | CoreMatrix User Demo | `m5stack/corematrix` | `945bc15b-ad8b-4cfa-b1f0-f6f0ff399ee6` |
 | `factory-demo` | CoreS3 Factory Demo | `m5stack/cores3` | `69b49af6-b147-48b5-9095-9ae51c9d732a` |
-| `openai-live` | OpenAI Live Voice Assistant | `m5stack/cores3` | `00000000-0000-4000-8000-000000000002` |
+| `openai-live` | OpenAI Live Voice Assistant | `m5stack/cores3` | `4bba8893-f4e9-4dbc-8df8-7314de92c111` |
 | `openai-realtime` | OpenAI Realtime Voice Assistant | `m5stack/cores3` | `a0737ab7-f2f3-4145-9b36-606d414dbe57` |
 | `xiaozhi` | XiaoZhi AI Voice Assistant | `m5stack/cores3` | `a75642a4-3cf4-4cd9-aace-cf740ed79418` |
 
