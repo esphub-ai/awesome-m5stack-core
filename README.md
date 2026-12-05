@@ -2,6 +2,15 @@
 
 EspHub projects and pure ESP-IDF firmware ports for the **M5Stack Core** series (`m5stack/basic-v27`, `m5stack/fire-v27`, `m5stack/core2`, `m5stack/cores3`, `m5stack/corematrix`).
 
+## On EspHub
+
+[EspHub](https://esphub.ai) gives coding agents such as Claude Code, Codex, and Cursor MCP tools to build, wirelessly OTA-flash, roll back, and remotely access ESP32 boards. The projects in this repository are published to the EspHub catalog and can be installed over the air.
+
+- **Board pages:** [M5Stack Basic v2.7](https://esphub.ai/boards/m5stack/basic-v27) · [M5Stack Fire v2.7](https://esphub.ai/boards/m5stack/fire-v27) · [M5Stack Core2](https://esphub.ai/boards/m5stack/core2) · [M5Stack CoreS3](https://esphub.ai/boards/m5stack/cores3) · [M5Stack CoreMatrix](https://esphub.ai/boards/m5stack/corematrix)
+- **Project pages:** [M5Stack Basic and Fire Display Rotation](https://esphub.ai/projects/m5stack-basic-and-fire-display-rotation) · [Core2 LVGL Display](https://esphub.ai/projects/core2-lvgl-display) · [CoreMatrix User Demo](https://esphub.ai/projects/corematrix-user-demo) · [CoreS3 Factory Demo](https://esphub.ai/projects/cores3-factory-demo) · [OpenAI Live Voice Assistant](https://esphub.ai/projects/openai-live-voice-assistant) · [OpenAI Realtime Voice Assistant](https://esphub.ai/projects/openai-realtime-voice-assistant) · [Xiaozhi AI Voice Assistant](https://esphub.ai/projects/xiaozhi-ai-voice-assistant)
+- **Compare:** [ESP32-S3 boards with display](https://esphub.ai/boards/best/esp32-s3-display) · [ESP32 boards for voice & AI assistants](https://esphub.ai/boards/best/esp32-voice-ai) · [ESP32 camera boards](https://esphub.ai/boards/best/esp32-camera) · [Battery-powered ESP32 boards](https://esphub.ai/boards/best/esp32-battery) · [Wi-Fi 6 / Thread / Zigbee boards](https://esphub.ai/boards/best/esp32-wifi6-thread)
+- **Browse:** [All M5Stack boards](https://esphub.ai/boards/m5stack) · [All ESP32 boards](https://esphub.ai/boards) · [All projects](https://esphub.ai/projects)
+
 ## Supported Boards
 
 | Board ID | Model | SoC | Flash | PSRAM | `m5_board_id` |
